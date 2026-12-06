@@ -56,7 +56,7 @@ sends diagnostics to stderr.
 | --- | --- |
 | `selftest` | Solver and preset-store self-test. |
 | `fixture [--fixture <tracks.bin>] [--manifest <manifest.json>]` | Validate the offline fixture against its manifest. |
-| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. |
+| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. Only works with the untracked `re/rare2win/` JS reference (e.g. `--laps ../rare2win/sim/perfect-laps.json`); that directory is a local-only reference and is not committed, so this row is unavailable on a fresh clone. |
 | `survey --fixture <tracks.bin> --out <presets.txt>` | Derive one track preset row per circuit from fixture geometry; `--diff` reports what a write would change and writes nothing. |
 | `presets [--presets <file>] [--fixture <tracks.bin>]` | Show the (track, weather, tyre) preset store and its coverage. |
 | `drive --plan --track <id> [--reserve m] [--presets <file>]` | Resolve the preset and solve the line and speed profile without launching a browser. |
