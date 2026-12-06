@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  Synthetic practice session: exercises the pilot's live paths (fiber lookup,
+  geometry dump, driver install, probe walk) with no game and no network.
+
+    cd test/stub && python3 -m http.server 8123 --bind 0.0.0.0 &
+    source test/tools/chrome-env.sh
+    ./build/r2w_pilot map   --url http://127.0.0.1:8123/ --no-sandbox --chrome "$R2W_CHROME" --out build/map.json
+    ./build/r2w_pilot probe --url http://127.0.0.1:8123/ --no-sandbox --chrome "$R2W_CHROME" --out build/probe.json
+    ./build/r2w_pilot drive --url http://127.0.0.1:8123/ --seconds 3 --weather "" --tyre "" \
+        --no-sandbox --chrome "$R2W_CHROME" --out build/drive.json
+
+  Nothing is simulated: the car stays put, so a live drive advances steps but
+  reports 0 m/s. It proves the wiring, not the driving.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>r2w stub session</title>
+  <style>body{font-family:sans-serif;margin:20px;} button{padding:8px 16px;margin:4px;}</style>
+</head>
+<body>
+  <h1>r2w stub session</h1>
+  <button>PRACTICE</button>
+  <button>START</button>
+  <canvas id="c" width="320" height="240"></canvas>
+  <script>
+  (function () {
+    const N = 120;
+    const R = 50;
+    const ds = 2 * Math.PI * R / N;
+    const xs = [], ys = [], halfLs = [], halfRs = [], ks = [];
+    for (let i = 0; i < N; i++) {
+      const t = 2 * Math.PI * i / N;
+      xs.push(R * Math.cos(t));
+      ys.push(R * Math.sin(t));
+      halfLs.push(5);
+      halfRs.push(5);
+      ks.push(1 / R);
+    }
+    const samples = { count: N, spacing: ds, x: xs, y: ys, halfL: halfLs, halfR: halfRs, curvature: ks };
+    const geom = { id: "stub-circuit", type: "oval", length: 2 * Math.PI * R, samples,
+      racingLine: { count: N, spacing: ds, offset: new Array(N).fill(0) } };
+    const session = {
+      track: { geometry: geom, id: "stub-circuit" },
+      def: { type: "oval", width: 10, roadSurface: "asphalt", groundSurface: "grass" },
+      conditions: { wetness: 0, boostEnabled: true },
+      setup: { config: { playerIndex: 0 }, playerIndex: 0 },
+      physics: {
+        lapLength: 2 * Math.PI * R,
+        cond: {},
+        cars: [{ index: 0, x: R, y: 0, heading: Math.PI / 2, speed: 0, surface: "asphalt",
+          onTrack: true, tyre: { compound: "soft", grip: 1, wear: 0 }, boost: true }],
+        internal: [{ spec: { classId: "stub", topSpeed: 60, launchAccel: 8, accelFadeStart: 40,
+          brakeDecel: 12, maxSteerRate: 3, latGrip: 20, boostDuration: 2, dirtGrip: 1 }, dirtGrip: 1 }]
+      }
+    };
+    const practice = { session, def: session.def };
+    const system = { practice: practice };
+
+    // Fake React fiber root so the injected agent's findSystem() locates us.
+    const fiber = { memoizedProps: system, child: null, sibling: null, memoizedState: null, stateNode: null };
+    document.body.__reactContainer$stub = fiber;
+
+    // Also expose as a global for probe() visibility.
+    window.__stubSession = session;
+
+    // Minimal 60 Hz loop so a live `drive` can exercise its controller: the
+    // injected driver is installed onto session.driver, and calling it each
+    // frame is what makes stats.steps advance. No physics is simulated, so the
+    // run reports 0 m/s, but the drive/map/probe code paths execute end to end.
+    setInterval(function () {
+      if (session && typeof session.driver === 'function') {
+        const ctrl = { steer: 0, throttle: 0, brake: 0, boost: false, limiter: false };
+        try { session.driver(ctrl, session); } catch (e) { console.error(e); }
+      }
+    }, 16);
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Fetched by test/tools/chrome-env.sh (~400 MB), rebuilt by ./build.sh.
+.browsers/
+build/
+
+# Scratch output from manual runs at the top level (logs are ignored by the
+# repo-wide *.log rule); keep test/ and presets/ data tracked.
+/*.json
+*.err

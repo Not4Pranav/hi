@@ -1,0 +1,101 @@
+# r2w_pilot survey -- test/fixture/tracks.bin
+# One row per windowed circuit, derived offline from its own geometry;
+# a circuit with no window -- or with a window the uniform cap never reaches,
+# so the lift would go unused -- resolves to the fallback row and is not written.
+# confidence=derived: no live drift measurement yet. hold*/trim* are offsets
+# from this circuit's apex window; a measured row overrides this file.
+# geo=<digest>: the tracks.bin record this row was derived from (see
+# test/fixture/manifest.json). `drive` refuses a derived row whose geo no longer
+# matches the fixture, and `presets --fixture` reports it, so regenerating
+# tracks.bin cannot leave old metres in force; re-run survey to refresh them.
+
+weather dry utilMul=1.00 reserveAdd=0.00 flickMul=1.00
+weather overcast utilMul=0.99 reserveAdd=0.01 flickMul=0.99
+weather wet utilMul=0.97 reserveAdd=0.03 flickMul=0.97
+tyre soft utilMul=1.00 reserveAdd=0.00 flickMul=1.00
+tyre hard utilMul=0.99 reserveAdd=0.01 flickMul=0.99
+tyre wet utilMul=0.98 reserveAdd=0.02 flickMul=0.98
+
+# ----- measured triples: live drives, kept by hand. A triple overrides its
+# track row and the weather/tyre multipliers for exactly that combination.
+# `witness.<field>=<value>` records what the drive measured without overriding
+# anything: `drive` prints a WARNING when the resolved preset has moved off the
+# witness, so a re-survey cannot leave a stale marker calling itself measured.
+# A witness covers every resolved field the marker depends on -- util, reserve
+# and flickUtil as well as the flick window -- so retuning LATERAL_UTIL or a
+# weather/tyre multiplier invalidates it just as a moved window does.
+# One row per track/weather/tyre: a second triple for the same key is an error,
+# not an override, so re-driving a combination means replacing its row. `drive`
+# prints the whole row plus the line to replace, and the clean-lap gate judges
+# only the lap that set the time (a dirty out-lap does not disqualify it).
+# A triple may only name a key the store resolves without it: the circuit needs
+# a track row and the band/compound has to exist, so a typo -- or a circuit the
+# survey skipped -- is an error instead of a row that quietly falls back while
+# still calling itself measured.
+# palmgrove-kart / dry / soft, live drive 2026-11-30, 1 flying lap: 27.518 s,
+# top 13.41 m/s, 0 off-track steps, 0 kerb steps, max |offset| 0.81 m, pinch
+# 0.27 m at s 93.7. The live bind metric reproduced the derived window: the
+# plan runs 0.34 m/s above the uniform cap at s 97.1, inside 96.6-105.0 m, so
+# the lift is spent. Every value resolved for this combination already matched
+# the track row, so nothing is pinned; the values that were driven are the
+# witness, and it is what `drive` checks before trusting this marker.
+triple palmgrove-kart/dry/soft geo=c3b5a9aa82babf76 confidence=measured witness.flickStart=96.6 witness.flickLen=8.4 witness.util=0.85 witness.reserve=0.15 witness.flickUtil=1.00
+
+# pebble-hill-kart: measured row in the compiled defaults, not overwritten
+track palmgrove-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=96.6 flickLen=8.4 geo=c3b5a9aa82babf76 confidence=derived
+track bramblewick-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=284.3 flickLen=8.4 geo=e7aa41c57151959c confidence=derived
+track switchyard-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=183.3 flickLen=18.9 geo=d255f3cf12a276ab confidence=derived
+track millpond-bend util=0.85 reserve=0.15 flickUtil=1.00 flickStart=230.6 flickLen=12.4 geo=ecdee519dbc83a23 confidence=derived
+track kestrel-loop util=0.85 reserve=0.15 flickUtil=1.00 flickStart=101.9 flickLen=19.5 geo=8bc968dd160e5efe confidence=derived
+track tangleford util=0.85 reserve=0.15 flickUtil=1.00 flickStart=57.5 flickLen=3.0 geo=c757b09b3448c5fb confidence=derived
+track mirrormere util=0.85 reserve=0.15 flickUtil=1.00 flickStart=286.2 flickLen=12.3 apexReserve=0.60 apexStart=284.7 apexLen=3.0 holdStart=276.7 holdSpan=2.0 trimFrom=268.7 trimFull=271.2 trimBack=274.2 trimTo=276.7 trimDepth=0.03 geo=54544b270a0a7bff confidence=derived
+track cedarvale-park util=0.85 reserve=0.15 flickUtil=1.00 flickStart=103.1 flickLen=15.2 geo=b4ad20c841c2ec5e confidence=derived
+track dunecrest util=0.85 reserve=0.15 flickUtil=1.00 flickStart=249.3 flickLen=14.7 apexReserve=0.60 apexStart=247.8 apexLen=3.0 holdStart=239.8 holdSpan=2.0 trimFrom=231.8 trimFull=234.3 trimBack=237.3 trimTo=239.8 trimDepth=0.03 geo=f2d2f4b782e17736 confidence=derived
+track wolfpine-ridge util=0.85 reserve=0.15 flickUtil=1.00 flickStart=178.5 flickLen=11.7 geo=c55557db042cab54 confidence=derived
+track gullcove-quay util=0.85 reserve=0.15 flickUtil=1.00 flickStart=147.3 flickLen=7.9 geo=ca48f8536dcd1257 confidence=derived
+track heathermoor-classic util=0.85 reserve=0.15 flickUtil=1.00 flickStart=451.4 flickLen=10.8 apexReserve=0.60 apexStart=449.9 apexLen=3.0 holdStart=441.9 holdSpan=2.0 trimFrom=433.9 trimFull=436.4 trimBack=439.4 trimTo=441.9 trimDepth=0.03 geo=92fb47fab0592c52 confidence=derived
+track longmeadow-classic util=0.85 reserve=0.15 flickUtil=1.00 flickStart=535.7 flickLen=7.8 apexReserve=0.60 apexStart=534.2 apexLen=3.0 holdStart=526.2 holdSpan=2.0 trimFrom=518.2 trimFull=520.7 trimBack=523.7 trimTo=526.2 trimDepth=0.03 geo=49af7f0731ccae8b confidence=derived
+# sable-airfield: no window -- resolves to the fallback row, not written
+# ironwall-oval: no window -- resolves to the fallback row, not written
+# bricklane-tri: no window -- resolves to the fallback row, not written
+track lantern-bend util=0.85 reserve=0.15 flickUtil=1.00 flickStart=239.5 flickLen=7.8 apexReserve=0.60 apexStart=238.0 apexLen=3.0 holdStart=230.0 holdSpan=2.0 trimFrom=222.0 trimFull=224.5 trimBack=227.5 trimTo=230.0 trimDepth=0.03 geo=bf5be66b46433ff7 confidence=derived
+# cinderfield-clay: no window -- resolves to the fallback row, not written
+# redclay-triangle: no window -- resolves to the fallback row, not written
+# dogleg-bowl: no window -- resolves to the fallback row, not written
+track sandhollow-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=295.9 flickLen=13.9 geo=adf5f177479fe411 confidence=derived
+track olive-ridge-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=195.7 flickLen=27.2 apexReserve=0.60 apexStart=194.2 apexLen=3.0 holdStart=186.2 holdSpan=2.0 trimFrom=178.2 trimFull=180.7 trimBack=183.7 trimTo=186.2 trimDepth=0.03 geo=e8aeb1fad5870622 confidence=derived
+track salt-pan-kart util=0.85 reserve=0.15 flickUtil=1.00 flickStart=48.7 flickLen=13.4 geo=2ab1e9106341f556 confidence=derived
+track jadeline-circuit util=0.85 reserve=0.15 flickUtil=1.00 flickStart=308.3 flickLen=13.8 apexReserve=0.60 apexStart=306.8 apexLen=3.0 holdStart=298.8 holdSpan=2.0 trimFrom=290.8 trimFull=293.3 trimBack=296.3 trimTo=298.8 trimDepth=0.03 geo=1807ce1da46142cf confidence=derived
+track solana-circuit util=0.85 reserve=0.15 flickUtil=1.00 flickStart=199.7 flickLen=17.6 apexReserve=0.60 apexStart=198.2 apexLen=3.0 holdStart=190.2 holdSpan=2.0 trimFrom=182.2 trimFull=184.7 trimBack=187.7 trimTo=190.2 trimDepth=0.03 geo=3cd5905b51185d87 confidence=derived
+track islemont-circuit util=0.85 reserve=0.15 flickUtil=1.00 flickStart=46.0 flickLen=17.1 geo=f7bd97afb2451794 confidence=derived
+# greywold-park: window never binds (peak lift 0.09 m/s at s 365.0) -- cap unused, resolves to the fallback row, not written
+track fernwald-ring util=0.85 reserve=0.15 flickUtil=1.00 flickStart=250.0 flickLen=7.4 geo=8281700504cb8267 confidence=derived
+track birchpark-autodrome util=0.85 reserve=0.15 flickUtil=1.00 flickStart=113.7 flickLen=11.7 geo=5c64093d23687c09 confidence=derived
+track sierra-basin util=0.85 reserve=0.15 flickUtil=1.00 flickStart=207.7 flickLen=10.3 geo=639d0dd9df294200 confidence=derived
+track cherrywood-eight util=0.85 reserve=0.15 flickUtil=1.00 flickStart=305.6 flickLen=8.4 geo=bdf54609333ebc08 confidence=derived
+track bluff-point-gp util=0.85 reserve=0.15 flickUtil=1.00 flickStart=16.7 flickLen=16.2 apexReserve=0.60 apexStart=15.2 apexLen=3.0 holdStart=7.2 holdSpan=2.0 trimFrom=-0.8 trimFull=1.7 trimBack=4.7 trimTo=7.2 trimDepth=0.03 geo=a091f50d56e09028 confidence=derived
+track ardenholt-gp util=0.85 reserve=0.15 flickUtil=1.00 flickStart=75.7 flickLen=9.3 geo=b39c5a8419156030 confidence=derived
+track larkspur-short util=0.85 reserve=0.15 flickUtil=1.00 flickStart=172.6 flickLen=8.3 geo=dd4383c122056594 confidence=derived
+track duneside-ring util=0.85 reserve=0.15 flickUtil=1.00 flickStart=101.0 flickLen=11.3 geo=dafce28793f1d3e8 confidence=derived
+# palmbay-circuit: window never binds (peak lift 0.00 m/s at s 0.0) -- cap unused, resolves to the fallback row, not written
+track orchard-bowl util=0.85 reserve=0.15 flickUtil=1.00 flickStart=228.1 flickLen=16.2 apexReserve=0.60 apexStart=226.6 apexLen=3.0 holdStart=218.6 holdSpan=2.0 trimFrom=210.6 trimFull=213.1 trimBack=216.1 trimTo=218.6 trimDepth=0.03 geo=886121ff1f33037b confidence=derived
+track marlow-endurance util=0.85 reserve=0.15 flickUtil=1.00 flickStart=192.5 flickLen=7.4 geo=6a91ef8396deffd6 confidence=derived
+track pearlbay-marina util=0.85 reserve=0.15 flickUtil=1.00 flickStart=117.9 flickLen=10.4 geo=61a314fd1def7cd4 confidence=derived
+track ashgrove-ring util=0.85 reserve=0.15 flickUtil=1.00 flickStart=487.9 flickLen=6.3 geo=68773a8c542851b5 confidence=derived
+# harrow-speedway: no window -- resolves to the fallback row, not written
+track frostline-oval util=0.85 reserve=0.15 flickUtil=1.00 flickStart=91.9 flickLen=4.7 apexReserve=0.60 apexStart=90.4 apexLen=3.0 holdStart=82.4 holdSpan=2.0 trimFrom=74.4 trimFull=76.9 trimBack=79.9 trimTo=82.4 trimDepth=0.03 geo=1a84c2f6790b460c confidence=derived
+# umberfield-clay: no window -- resolves to the fallback row, not written
+# greyloam-oval: no window -- resolves to the fallback row, not written
+# dustwater-bowl: no window -- resolves to the fallback row, not written
+track neon-mile util=0.85 reserve=0.15 flickUtil=1.00 flickStart=65.1 flickLen=21.9 geo=1ba56831ed05748b confidence=derived
+track afterglow-arcade util=0.85 reserve=0.15 flickUtil=1.00 flickStart=94.1 flickLen=18.2 geo=41caf8a37378db66 confidence=derived
+track ultraviolet-loop util=0.85 reserve=0.15 flickUtil=1.00 flickStart=199.3 flickLen=9.4 geo=36d2765c61653291 confidence=derived
+track mirage-basin util=0.85 reserve=0.15 flickUtil=1.00 flickStart=179.3 flickLen=12.2 geo=1a8f158937c857d6 confidence=derived
+track sandglass-raceway util=0.85 reserve=0.15 flickUtil=1.00 flickStart=231.7 flickLen=12.3 apexReserve=0.60 apexStart=230.2 apexLen=3.0 holdStart=222.2 holdSpan=2.0 trimFrom=214.2 trimFull=216.7 trimBack=219.7 trimTo=222.2 trimDepth=0.03 geo=fcd601120421bc50 confidence=derived
+track frostpeak-ring util=0.85 reserve=0.15 flickUtil=1.00 flickStart=198.5 flickLen=22.5 apexReserve=0.60 apexStart=197.0 apexLen=3.0 holdStart=189.0 holdSpan=2.0 trimFrom=181.0 trimFull=183.5 trimBack=186.5 trimTo=189.0 trimDepth=0.03 geo=16d04cdf6b224281 confidence=derived
+track glacier-pass util=0.85 reserve=0.15 flickUtil=1.00 flickStart=343.2 flickLen=9.9 geo=28e6f37f26b99003 confidence=derived
+track coral-bay-circuit util=0.85 reserve=0.15 flickUtil=1.00 flickStart=278.2 flickLen=17.6 apexReserve=0.60 apexStart=276.7 apexLen=3.0 holdStart=268.7 holdSpan=2.0 trimFrom=260.7 trimFull=263.2 trimBack=266.2 trimTo=268.7 trimDepth=0.03 geo=f1abc6c0d633807d confidence=derived
+track palmshade-lagoon util=0.85 reserve=0.15 flickUtil=1.00 flickStart=289.6 flickLen=18.3 geo=2723f829a9d37c39 confidence=derived
+track rustwater-docks util=0.85 reserve=0.15 flickUtil=1.00 flickStart=37.5 flickLen=33.5 geo=468d883b03db18cb confidence=derived
+track crane-yard-circuit util=0.85 reserve=0.15 flickUtil=1.00 flickStart=349.5 flickLen=12.9 apexReserve=0.60 apexStart=348.0 apexLen=3.0 holdStart=340.0 holdSpan=2.0 trimFrom=332.0 trimFull=334.5 trimBack=337.5 trimTo=340.0 trimDepth=0.03 geo=b850d4826510d667 confidence=derived
+track ironquay-harbour util=0.85 reserve=0.15 flickUtil=1.00 flickStart=357.2 flickLen=7.9 geo=673ad77a7b774a51 confidence=derived

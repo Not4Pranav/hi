@@ -1,0 +1,476 @@
+{
+ "tracks": 58,
+ "digest": "c9fd976fac883c45",
+ "source": {
+  "tracks": "82bc6c3d583fd1c0462da24c397fbc80a5a3156bb1fea23667f8e8825ba9bf1c",
+  "cars": "d2687d22040f78465cb9f18b3c89e5c9416670a1f90e3989e74e470fe587048e"
+ },
+ "nodeCounts": [
+  825,
+  700,
+  674,
+  690,
+  705,
+  764,
+  940,
+  860,
+  859,
+  903,
+  906,
+  824,
+  1668,
+  1687,
+  278,
+  278,
+  271,
+  1670,
+  268,
+  270,
+  278,
+  709,
+  691,
+  674,
+  882,
+  892,
+  864,
+  910,
+  767,
+  892,
+  819,
+  939,
+  903,
+  938,
+  839,
+  942,
+  939,
+  933,
+  948,
+  891,
+  1651,
+  277,
+  262,
+  277,
+  262,
+  266,
+  811,
+  782,
+  860,
+  872,
+  832,
+  849,
+  799,
+  891,
+  872,
+  844,
+  839,
+  862
+ ],
+ "manifest": [
+  {
+   "id": "pebble-hill-kart",
+   "n": 825,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "31ab290b8b88253e"
+  },
+  {
+   "id": "palmgrove-kart",
+   "n": 700,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "c3b5a9aa82babf76"
+  },
+  {
+   "id": "bramblewick-kart",
+   "n": 674,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "e7aa41c57151959c"
+  },
+  {
+   "id": "switchyard-kart",
+   "n": 690,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "d255f3cf12a276ab"
+  },
+  {
+   "id": "millpond-bend",
+   "n": 705,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "ecdee519dbc83a23"
+  },
+  {
+   "id": "kestrel-loop",
+   "n": 764,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "8bc968dd160e5efe"
+  },
+  {
+   "id": "tangleford",
+   "n": 940,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "c757b09b3448c5fb"
+  },
+  {
+   "id": "mirrormere",
+   "n": 860,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "54544b270a0a7bff"
+  },
+  {
+   "id": "cedarvale-park",
+   "n": 859,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "b4ad20c841c2ec5e"
+  },
+  {
+   "id": "dunecrest",
+   "n": 903,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "f2d2f4b782e17736"
+  },
+  {
+   "id": "wolfpine-ridge",
+   "n": 906,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "c55557db042cab54"
+  },
+  {
+   "id": "gullcove-quay",
+   "n": 824,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "ca48f8536dcd1257"
+  },
+  {
+   "id": "heathermoor-classic",
+   "n": 1668,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "92fb47fab0592c52"
+  },
+  {
+   "id": "longmeadow-classic",
+   "n": 1687,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "49af7f0731ccae8b"
+  },
+  {
+   "id": "sable-airfield",
+   "n": 278,
+   "car": "stock-car",
+   "surface": "asphalt",
+   "geo": "1b7b89d7248fae27"
+  },
+  {
+   "id": "ironwall-oval",
+   "n": 278,
+   "car": "stock-car",
+   "surface": "asphalt",
+   "geo": "96d05acb284fe3a6"
+  },
+  {
+   "id": "bricklane-tri",
+   "n": 271,
+   "car": "stock-car",
+   "surface": "asphalt",
+   "geo": "4d2b7bb84414b8a8"
+  },
+  {
+   "id": "lantern-bend",
+   "n": 1670,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "bf5be66b46433ff7"
+  },
+  {
+   "id": "cinderfield-clay",
+   "n": 268,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "597119757b7af852"
+  },
+  {
+   "id": "redclay-triangle",
+   "n": 270,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "84522ecff50eaa09"
+  },
+  {
+   "id": "dogleg-bowl",
+   "n": 278,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "b5d1b7e3e52b30fd"
+  },
+  {
+   "id": "sandhollow-kart",
+   "n": 709,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "adf5f177479fe411"
+  },
+  {
+   "id": "olive-ridge-kart",
+   "n": 691,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "e8aeb1fad5870622"
+  },
+  {
+   "id": "salt-pan-kart",
+   "n": 674,
+   "car": "go-kart",
+   "surface": "asphalt",
+   "geo": "2ab1e9106341f556"
+  },
+  {
+   "id": "jadeline-circuit",
+   "n": 882,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "1807ce1da46142cf"
+  },
+  {
+   "id": "solana-circuit",
+   "n": 892,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "3cd5905b51185d87"
+  },
+  {
+   "id": "islemont-circuit",
+   "n": 864,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "f7bd97afb2451794"
+  },
+  {
+   "id": "greywold-park",
+   "n": 910,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "5d19bd41e180886c"
+  },
+  {
+   "id": "fernwald-ring",
+   "n": 767,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "8281700504cb8267"
+  },
+  {
+   "id": "birchpark-autodrome",
+   "n": 892,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "5c64093d23687c09"
+  },
+  {
+   "id": "sierra-basin",
+   "n": 819,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "639d0dd9df294200"
+  },
+  {
+   "id": "cherrywood-eight",
+   "n": 939,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "bdf54609333ebc08"
+  },
+  {
+   "id": "bluff-point-gp",
+   "n": 903,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "a091f50d56e09028"
+  },
+  {
+   "id": "ardenholt-gp",
+   "n": 938,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "b39c5a8419156030"
+  },
+  {
+   "id": "larkspur-short",
+   "n": 839,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "dd4383c122056594"
+  },
+  {
+   "id": "duneside-ring",
+   "n": 942,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "dafce28793f1d3e8"
+  },
+  {
+   "id": "palmbay-circuit",
+   "n": 939,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "2e0d2c2f54f87dad"
+  },
+  {
+   "id": "orchard-bowl",
+   "n": 933,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "886121ff1f33037b"
+  },
+  {
+   "id": "marlow-endurance",
+   "n": 948,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "6a91ef8396deffd6"
+  },
+  {
+   "id": "pearlbay-marina",
+   "n": 891,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "61a314fd1def7cd4"
+  },
+  {
+   "id": "ashgrove-ring",
+   "n": 1651,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "68773a8c542851b5"
+  },
+  {
+   "id": "harrow-speedway",
+   "n": 277,
+   "car": "stock-car",
+   "surface": "asphalt",
+   "geo": "4339c312ad18f6e6"
+  },
+  {
+   "id": "frostline-oval",
+   "n": 262,
+   "car": "stock-car",
+   "surface": "ice",
+   "geo": "1a84c2f6790b460c"
+  },
+  {
+   "id": "umberfield-clay",
+   "n": 277,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "c475c956b3f4c43e"
+  },
+  {
+   "id": "greyloam-oval",
+   "n": 262,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "a243177fa02392b3"
+  },
+  {
+   "id": "dustwater-bowl",
+   "n": 266,
+   "car": "dirt-car",
+   "surface": "dirt",
+   "geo": "113fcc602cb0f697"
+  },
+  {
+   "id": "neon-mile",
+   "n": 811,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "1ba56831ed05748b"
+  },
+  {
+   "id": "afterglow-arcade",
+   "n": 782,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "41caf8a37378db66"
+  },
+  {
+   "id": "ultraviolet-loop",
+   "n": 860,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "36d2765c61653291"
+  },
+  {
+   "id": "mirage-basin",
+   "n": 872,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "1a8f158937c857d6"
+  },
+  {
+   "id": "sandglass-raceway",
+   "n": 832,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "fcd601120421bc50"
+  },
+  {
+   "id": "frostpeak-ring",
+   "n": 849,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "16d04cdf6b224281"
+  },
+  {
+   "id": "glacier-pass",
+   "n": 799,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "28e6f37f26b99003"
+  },
+  {
+   "id": "coral-bay-circuit",
+   "n": 891,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "f1abc6c0d633807d"
+  },
+  {
+   "id": "palmshade-lagoon",
+   "n": 872,
+   "car": "formula-a",
+   "surface": "asphalt",
+   "geo": "2723f829a9d37c39"
+  },
+  {
+   "id": "rustwater-docks",
+   "n": 844,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "468d883b03db18cb"
+  },
+  {
+   "id": "crane-yard-circuit",
+   "n": 839,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "b850d4826510d667"
+  },
+  {
+   "id": "ironquay-harbour",
+   "n": 862,
+   "car": "gt-class-a",
+   "surface": "asphalt",
+   "geo": "673ad77a7b774a51"
+  }
+ ]
+}

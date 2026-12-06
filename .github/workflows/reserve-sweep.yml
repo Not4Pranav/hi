@@ -1,0 +1,34 @@
+name: r2w-pilot reserve sweep
+
+on:
+  push:
+    paths:
+      - 're/r2w-pilot/**'
+  pull_request:
+    paths:
+      - 're/r2w-pilot/**'
+  workflow_dispatch:
+
+jobs:
+  reserve-sweep:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build.sh
+      - name: Self-test
+        run: ./build/r2w_pilot selftest
+      - name: Reserve clamp sweep (JSON)
+        run: ./test/tools/reserve-sweep.sh --json > "$GITHUB_WORKSPACE/re/r2w-pilot/reserve-sweep.json"
+      - name: Upload sweep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reserve-sweep
+          # Actions paths resolve against the workspace root, not the run step's
+          # working-directory default, so spell the checkout-relative path out.
+          path: ${{ github.workspace }}/re/r2w-pilot/reserve-sweep.json
+          if-no-files-found: warn
