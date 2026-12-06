@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Offline JSON contract check: every offline command that accepts --json must
+# write exactly one machine-readable document to stdout (diagnostics go to
+# stderr), and that document must parse as JSON. Run after any change to the
+# command reporting or to JsonSink:
+#
+#   test/tools/json-contract.sh [--bin build/r2w_pilot]
+#
+# Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
+set -uo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+pilot=$(cd "$script_dir/../.." && pwd)
+bin=$pilot/build/r2w_pilot
+fixture=$pilot/test/fixture/tracks.bin
+laps=$pilot/../rare2win/sim/perfect-laps.json
+trace=$pilot/test/trace/palmgrove-kart-dry-soft.json
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --bin) bin=$2; shift 2 ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \\{0,1\\}//'; exit 0 ;;
+    *) echo "json-contract: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+[ -x "$bin" ] || { echo "json-contract: no binary at $bin (run ./build.sh first)" >&2; exit 2; }
+cd "$pilot"
+[ -f "$fixture" ] || { echo "json-contract: no fixture at $fixture" >&2; exit 2; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-json-contract.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+passed=0
+failed=0
+fail() { echo "FAIL $1: $2" >&2; failed=$((failed + 1)); }
+ok() { echo "ok   $1"; passed=$((passed + 1)); }
+
+# Run one command, capture stdout/stderr, and require stdout to be exactly one
+# parseable JSON document.
+check() {
+  local name=$1; shift
+  local out=$tmp/$name.out err=$tmp/$name.err rc
+  rc=0
+  "$@" >"$out" 2>"$err" || rc=$?
+  if [ ! -s "$out" ]; then
+    fail "$name" "stdout is empty (rc=$rc, stderr: $(head -1 "$err"))"
+    return
+  fi
+  if ! python3 - "$out" <<'PY'
+import json, sys
+data = open(sys.argv[1], "rb").read()
+# exactly one JSON document: json.loads rejects trailing garbage
+obj = json.loads(data)
+# re-serialise to confirm it is a single value with no trailing data
+json.dumps(obj)
+# ensure there is no second document after whitespace
+rest = data.decode("utf-8", "replace").strip()
+# json.loads already consumed the whole (possibly padded) input? verify by
+# re-parsing with parse_constant guard via raw_decode length check
+dec = json.JSONDecoder()
+val, idx = dec.raw_decode(rest)
+if idx != len(rest):
+    raise SystemExit("trailing data after JSON document")
+PY
+  then
+    fail "$name" "stdout is not exactly one JSON document (rc=$rc)"
+    echo "----- stdout -----" >&2; cat "$out" >&2
+    echo "----- stderr -----" >&2; cat "$err" >&2
+    return
+  fi
+  ok "$name"
+}
+
+# Offline commands (no browser, no game session).
+check selftest "$bin" selftest --json
+check fixture "$bin" fixture --json
+check presets "$bin" presets --json
+if [ -f "$laps" ]; then
+  check verify "$bin" verify --fixture "$fixture" --laps "$laps" --json
+else
+  echo "skip verify: no perfect-laps reference at $laps" >&2
+fi
+check survey "$bin" survey --fixture "$fixture" --out "$tmp/survey.txt" --diff --json
+check drive-plan "$bin" drive --plan --track palmgrove-kart --json
+check replay "$bin" replay --trace "$trace" --json
+
+echo "json-contract: $passed passed, $failed failed" >&2
+[ "$failed" -eq 0 ]

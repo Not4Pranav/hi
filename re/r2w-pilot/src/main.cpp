@@ -1239,12 +1239,13 @@ std::vector<SelftestCase> selftestSaveTriple();
 std::vector<SelftestCase> selftestStoreFaults();
 
 // ---------------------------------------------------------------- selftest
-int cmdSelftest() {
+int cmdSelftest(r2w::JsonSink* sink = nullptr) {
+  const bool jsonMode = sink && sink->on();
   int failures = 0;
   auto check = [&](bool ok, const std::string& what, const std::string& detail) {
-    std::cout << (ok ? "  ok   " : "  FAIL ") << what;
-    if (!detail.empty()) std::cout << "  (" << detail << ")";
-    std::cout << "\n";
+    (jsonMode ? std::cerr : std::cout) << (ok ? "  ok   " : "  FAIL ") << what;
+    if (!detail.empty()) (jsonMode ? std::cerr : std::cout) << "  (" << detail << ")";
+    (jsonMode ? std::cerr : std::cout) << "\n";
     if (!ok) failures++;
   };
 
@@ -1322,6 +1323,10 @@ int cmdSelftest() {
   const r2w::Profile p = r2w::solveLap(c2, car, r2w::Surface{});
   check(std::fabs(p.v[0] - 14.6) < 1e-9, "solveLap circle top speed", fmt("%.6f", p.v[0]));
   check(p.stats.maxVKappaOverG <= 1.0 + 1e-9, "solveLap stays inside grip", fmt("%.6f", p.stats.maxVKappaOverG));
+  // Numeric golden value from re/rare2win/sim/lap.mjs on the same 20 m circle;
+  // guards the port against silent numerical drift in the solver.
+  check(std::fabs(p.time - 7.314269378148897) < 1e-4, "solveLap circle golden lap time (JS reference)",
+        fmt("%.9f", p.time));
   {
     // Per-node utilisation: one node solved at full grip runs above the same
     // lap solved at the cap everywhere (that is the flick window's job), while
@@ -1920,7 +1925,13 @@ int cmdSelftest() {
           "presets: a non-finite weather multiplier is rejected at load", "");
   }
 
-  std::cout << (failures == 0 ? "selftest: PASS\n" : "selftest: FAIL\n");
+  (jsonMode ? std::cerr : std::cout) << (failures == 0 ? "selftest: PASS\n" : "selftest: FAIL\n");
+  if (sink) {
+    std::ostringstream doc;
+    doc << "{\"command\":\"selftest\",\"ok\":" << (failures == 0 ? "true" : "false")
+        << ",\"failures\":" << failures << "}";
+    sink->emit(doc.str());
+  }
   return failures == 0 ? 0 : 1;
 }
 
@@ -1941,14 +1952,23 @@ struct VerifyArgs {
   std::string laps;
   std::string out;
   int jobs = 0;
+  bool json = false;
 };
 
-int cmdVerify(const VerifyArgs& args) {
+int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   const auto t0 = std::chrono::steady_clock::now();
-  std::vector<r2w::TrackFixture> fx = r2w::loadFixture(args.fixture);
+  std::vector<r2w::TrackFixture> fx;
+  try {
+    fx = r2w::loadFixture(args.fixture);
+  } catch (const std::exception& e) {
+    if (sink) sink->fail(e.what());
+    std::cerr << "verify: " << e.what() << "\n";
+    return 2;
+  }
 
   std::ifstream lf(args.laps, std::ios::binary);
   if (!lf) {
+    if (sink) sink->fail("cannot open " + args.laps);
     std::cerr << "cannot open " << args.laps << "\n";
     return 2;
   }
@@ -2116,6 +2136,16 @@ int cmdVerify(const VerifyArgs& args) {
       std::cerr << "verify: cannot write " << args.out << "\n";
       return 1;
     }
+  }
+
+  if (sink) {
+    std::ostringstream j;
+    j << "{\"command\":\"verify\",\"ok\":" << (gate ? "true" : "false")
+      << ",\"tracks\":" << fx.size() << ",\"compared\":" << dFly.size()
+      << ",\"jobs\":" << jobs << ",\"seconds\":" << secs
+      << ",\"median_fly\":" << medFly << ",\"max_fly\":" << maxFly
+      << ",\"gate\":\"" << (gate ? "PASS" : "FAIL") << "\"}";
+    sink->emit(j.str());
   }
 
   return gate ? 0 : 1;
@@ -5656,6 +5686,7 @@ struct ReplayArgs {
   std::string out;
   double reserve = 0;
   bool reserveSet = false;
+  bool json = false;
 };
 
 struct PathMargin {
@@ -5749,8 +5780,9 @@ bool selftestPathMargin(std::string& detail) {
   return m.tightNodes == 1 && m.offSteps == 0;
 }
 
-int cmdReplay(const ReplayArgs& a) {
-  auto fail = [](const std::string& why) {
+int cmdReplay(const ReplayArgs& a, r2w::JsonSink* sink = nullptr) {
+  auto fail = [&](const std::string& why) {
+    if (sink) sink->fail(why);
     std::cerr << "replay: " << why << "\n";
     return 2;
   };
@@ -5913,7 +5945,24 @@ int cmdReplay(const ReplayArgs& a) {
     }
     std::printf("wrote %s\n", a.out.c_str());
   }
+    if (sink) {
+    std::ostringstream j;
+    j << "{\"command\":\"replay\",\"ok\":" << (safe ? "true" : "false")
+      << ",\"trace\":" << r2w::jsonQuote(a.trace)
+      << ",\"track\":" << r2w::jsonQuote(trackId)
+      << ",\"steps\":" << xs.size()
+      << ",\"recorded_fly\":" << traceFly
+      << ",\"resolved_fly\":" << basePlan.fly.time
+      << ",\"candidate_fly\":" << candPlan.fly.time
+      << ",\"min_edge\":" << m.minEdge
+      << ",\"off_steps\":" << m.offSteps
+      << ",\"tight_nodes\":" << m.tightNodes
+      << ",\"safe\":" << (safe ? "true" : "false") << "}";
+    sink->emit(j.str());
+  }
   return safe ? 0 : 1;
+
+
 }
 
 void usage() {
@@ -6018,7 +6067,10 @@ int main(int argc, char** argv) {
   const std::string cmd = argv[1];
   g_json = jsonRequested(argc, argv);
   try {
-  if (cmd == "selftest") return cmdSelftest();
+  if (cmd == "selftest") {
+    r2w::JsonSink sink(g_json);
+    return cmdSelftest(&sink);
+  }
   if (cmd == "verify") {
     VerifyArgs a;
     for (int i = 2; i < argc; i++) {
@@ -6031,10 +6083,12 @@ int main(int argc, char** argv) {
       else if (k == "--laps") a.laps = take();
       else if (k == "--out") a.out = take();
       else if (k == "--jobs") intFlag(k, take(), 1, 1024, a.jobs);
+      else if (k == "--json") a.json = true;
       else flagFail("unknown option " + k);
     }
     if (a.fixture.empty() || a.laps.empty()) flagFail("verify needs --fixture and --laps");
-    return cmdVerify(a);
+    r2w::JsonSink sink(a.json);
+    return cmdVerify(a, &sink);
   }
   if (cmd == "survey") {
     SurveyArgs a;
@@ -6118,10 +6172,12 @@ int main(int argc, char** argv) {
       else if (k == "--reserve") {
         realFlag(k, take(), 0.0, 1000.0, a.reserve);
         a.reserveSet = true;
-      } else flagFail("unknown option " + k);
+      } else if (k == "--json") a.json = true;
+      else flagFail("unknown option " + k);
     }
     if (a.trace.empty()) flagFail("replay needs --trace");
-    return cmdReplay(a);
+    r2w::JsonSink sink(a.json);
+    return cmdReplay(a, &sink);
   }
   if (cmd == "probe") {
     BrowserArgs a = parseBrowserArgs(argc, argv, kCapsSession | kCapsEval);
