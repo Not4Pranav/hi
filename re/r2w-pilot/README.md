@@ -1,0 +1,98 @@
+# r2w_pilot
+
+A zero-dependency C++17 port of the `rare2win` driving tooling for
+[race2win.xyz](https://race2win.xyz/): it maps a circuit, solves a racing line
+and speed profile against the game's own geometry and car grip, and can drive
+the plan live through Chrome DevTools. The solver runs offline from a fixture;
+only the browser commands touch the game.
+
+## Build
+
+Linux (g++, C++17, no dependencies):
+
+```sh
+./build.sh                 # -> build/r2w_pilot
+```
+
+Windows (MSVC x64, static CRT, no runtime dependencies):
+
+```bat
+build.bat                  :: -> build\r2w_pilot.exe
+```
+
+A CMake project is also provided (`cmake -B build && cmake --build build`).
+`build.bat` and the CMake MSVC path are the only supported ways to produce the
+shipped Windows binary.
+
+## Offline checks
+
+Self-test — parses flags, runs the solver over synthetic cases, and exercises
+the preset store and its failure paths, with no fixture and no browser:
+
+```sh
+./build/r2w_pilot selftest
+```
+
+Reserve sweep — one `drive --plan` per circuit in the fixture, asserting that a
+deliberately huge `--reserve` is clamped to a feasible offset instead of
+throwing or collapsing the corridor. This is what CI runs:
+
+```sh
+./test/tools/reserve-sweep.sh          # human output, exit 0 on a full pass
+./test/tools/reserve-sweep.sh --json   # one JSON document on stdout
+```
+
+The sweep needs `build/r2w_pilot` and `test/fixture/tracks.bin` (both built or
+committed here); it needs no Chrome and no game session. Expect roughly 58
+circuits at about a second each.
+
+## Commands
+
+Everything below runs offline and needs no game session. All of them accept
+`--json`, which writes exactly one machine-readable document to stdout and
+sends diagnostics to stderr.
+
+| Command | What it does |
+| --- | --- |
+| `selftest` | Solver and preset-store self-test. |
+| `fixture [--fixture <tracks.bin>] [--manifest <manifest.json>]` | Validate the offline fixture against its manifest. |
+| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. |
+| `survey --fixture <tracks.bin> --out <presets.txt>` | Derive one track preset row per circuit from fixture geometry; `--diff` reports what a write would change and writes nothing. |
+| `presets [--presets <file>] [--fixture <tracks.bin>]` | Show the (track, weather, tyre) preset store and its coverage. |
+| `drive --plan --track <id> [--reserve m] [--presets <file>]` | Resolve the preset and solve the line and speed profile without launching a browser. |
+| `replay --trace <recording.json>` | Re-solve and check a previously recorded drive offline. |
+
+These launch Chrome and talk to the game in a browser. The default URL is
+`https://race2win.xyz/` and the default first click is `PRACTICE`, so each one
+needs a reachable game session (a real one, or a local page that exposes the
+game's session object):
+
+| Command | What it does |
+| --- | --- |
+| `cdp-selftest` | Check that Chrome starts and the DevTools connection works. |
+| `probe --url <url>` | Evaluate expressions in a loaded page and dump what it finds. |
+| `map [--url <url>]` | Map the current practice circuit and export the fixture geometry. |
+| `drive [--url <url>] [--track <id>] [--laps N] [--weather band] [--tyre compound]` | Solve and drive the plan live; prints lap times, edge/closest/pinch margins, and a measured `triple` row to paste into the preset store. `--save-triple` writes that row itself. |
+
+`drive` without `--plan` uses Chrome and needs the game; `drive --plan` is the
+same solve with no browser at all.
+
+On a cloud VM with no root, `test/tools/chrome-env.sh` fetches Chrome's shared
+libraries into a private prefix and exports `R2W_CHROME`, `LD_LIBRARY_PATH` and
+`FONTCONFIG_FILE` for the browser commands:
+
+```sh
+source test/tools/chrome-env.sh
+```
+
+## Layout
+
+- `src/` — solver (`line.cpp`, `lap.cpp`), fixture reader, JSON, and the
+  Chrome/CDP/agent plumbing.
+- `test/fixture/` — committed `tracks.bin` plus its `manifest.json`.
+- `test/tools/` — `reserve-sweep.sh` and the Chrome environment setup.
+- `test/stub/` — a synthetic practice session for exercising the browser path
+  without the real game.
+- `presets/` — the shipped preset store (`presets.txt`).
+- `sim/export-fixture.mjs` — the JS side that exports `tracks.bin` and the
+  perfect-lap reference from the game.
