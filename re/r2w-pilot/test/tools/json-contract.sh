@@ -13,7 +13,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pilot=$(cd "$script_dir/../.." && pwd)
 bin=$pilot/build/r2w_pilot
 fixture=$pilot/test/fixture/tracks.bin
-laps=$pilot/../rare2win/sim/perfect-laps.json
+laps=$pilot/test/fixture/perfect-laps.json
 trace=$pilot/test/trace/palmgrove-kart-dry-soft.json
 
 while [ $# -gt 0 ]; do
@@ -76,11 +76,7 @@ PY
 check selftest "$bin" selftest --json
 check fixture "$bin" fixture --json
 check presets "$bin" presets --json
-if [ -f "$laps" ]; then
-  check verify "$bin" verify --fixture "$fixture" --laps "$laps" --json
-else
-  echo "skip verify: no perfect-laps reference at $laps" >&2
-fi
+check verify "$bin" verify --fixture "$fixture" --laps "$laps" --json
 check survey "$bin" survey --fixture "$fixture" --out "$tmp/survey.txt" --diff --json
 check drive-plan "$bin" drive --plan --track palmgrove-kart --json
 check replay "$bin" replay --trace "$trace" --json

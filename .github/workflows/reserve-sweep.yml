@@ -17,10 +17,18 @@ jobs:
         working-directory: re/r2w-pilot
     steps:
       - uses: actions/checkout@v4
-      - name: Build
-        run: ./build.sh
+      - name: Build (warnings are errors)
+        run: CXXFLAGS=-Werror ./build.sh
       - name: Self-test
         run: ./build/r2w_pilot selftest
+      - name: JSON contract
+        run: ./test/tools/json-contract.sh
+      - name: Preset store is not stale
+        # Exits 1 when a marker or window in presets.txt no longer resolves
+        # against tracks.bin, so a regenerated fixture cannot land silently.
+        run: >-
+          ./build/r2w_pilot survey --fixture test/fixture/tracks.bin
+          --out presets/presets.txt --diff
       - name: Reserve clamp sweep (JSON)
         run: ./test/tools/reserve-sweep.sh --json > "$GITHUB_WORKSPACE/re/r2w-pilot/reserve-sweep.json"
       - name: Upload sweep report

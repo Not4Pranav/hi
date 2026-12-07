@@ -1,0 +1,355 @@
+{
+ "note": "Reduced from re/rare2win/sim/perfect-laps.json: only the per-track fields r2w_pilot verify reads (id, centreTime, time, standing), for every circuit in test/fixture/tracks.bin. Regenerate from the JS reference if it moves.",
+ "source": "re/rare2win/sim/perfect-laps.json",
+ "generatedAt": "2026-11-21T11:03:44.417Z",
+ "tracks": [
+  {
+   "id": "cinderfield-clay",
+   "centreTime": 10.812143784335817,
+   "time": 10.07555097133235,
+   "standing": 11.051720565397163
+  },
+  {
+   "id": "dustwater-bowl",
+   "centreTime": 10.635610008096853,
+   "time": 10.143352706095445,
+   "standing": 10.984423091826551
+  },
+  {
+   "id": "greyloam-oval",
+   "centreTime": 11.531486971947896,
+   "time": 10.162176369114015,
+   "standing": 11.044196292629925
+  },
+  {
+   "id": "umberfield-clay",
+   "centreTime": 11.139304111465504,
+   "time": 10.466137967086427,
+   "standing": 11.396189882875133
+  },
+  {
+   "id": "redclay-triangle",
+   "centreTime": 11.398960012886233,
+   "time": 10.56415154476672,
+   "standing": 11.37921345645579
+  },
+  {
+   "id": "dogleg-bowl",
+   "centreTime": 12.178253218043595,
+   "time": 10.981436649205367,
+   "standing": 11.737462370685222
+  },
+  {
+   "id": "bricklane-tri",
+   "centreTime": 13.313313075124212,
+   "time": 11.515541946796663,
+   "standing": 11.7170640621881
+  },
+  {
+   "id": "harrow-speedway",
+   "centreTime": 13.001587845474576,
+   "time": 11.573745294231005,
+   "standing": 12.04116604466823
+  },
+  {
+   "id": "ironwall-oval",
+   "centreTime": 13.134828094003193,
+   "time": 11.822444316963987,
+   "standing": 12.529211745681401
+  },
+  {
+   "id": "sable-airfield",
+   "centreTime": 13.101399496598406,
+   "time": 11.92535473725999,
+   "standing": 11.827827259502639
+  },
+  {
+   "id": "frostline-oval",
+   "centreTime": 14.418225196579236,
+   "time": 13.100150847233635,
+   "standing": 11.736420412587831
+  },
+  {
+   "id": "salt-pan-kart",
+   "centreTime": 25.46681305472342,
+   "time": 24.32418392460589,
+   "standing": 23.733458890371267
+  },
+  {
+   "id": "bramblewick-kart",
+   "centreTime": 25.485196452497153,
+   "time": 24.360438570563208,
+   "standing": 23.43729134673747
+  },
+  {
+   "id": "olive-ridge-kart",
+   "centreTime": 25.66701843995699,
+   "time": 24.633594958073175,
+   "standing": 24.103437587655755
+  },
+  {
+   "id": "palmgrove-kart",
+   "centreTime": 26.11224773684057,
+   "time": 24.829234270200537,
+   "standing": 24.29463310638252
+  },
+  {
+   "id": "switchyard-kart",
+   "centreTime": 26.43022772013424,
+   "time": 25.483504435616922,
+   "standing": 24.156202043359517
+  },
+  {
+   "id": "millpond-bend",
+   "centreTime": 26.75299983594226,
+   "time": 26.109157012675702,
+   "standing": 25.951169359270587
+  },
+  {
+   "id": "sierra-basin",
+   "centreTime": 27.189501958509723,
+   "time": 26.252373078622032,
+   "standing": 26.989815395128566
+  },
+  {
+   "id": "kestrel-loop",
+   "centreTime": 27.221140070420788,
+   "time": 26.253876790438063,
+   "standing": 27.27968597002949
+  },
+  {
+   "id": "sandhollow-kart",
+   "centreTime": 27.195619144112936,
+   "time": 26.517362686831053,
+   "standing": 24.833717019659634
+  },
+  {
+   "id": "larkspur-short",
+   "centreTime": 27.655579947988556,
+   "time": 26.55921376528062,
+   "standing": 27.62510286588635
+  },
+  {
+   "id": "fernwald-ring",
+   "centreTime": 27.718790145701057,
+   "time": 26.91682442760033,
+   "standing": 27.618693628854434
+  },
+  {
+   "id": "mirrormere",
+   "centreTime": 28.301660913701834,
+   "time": 27.11748030507271,
+   "standing": 28.296989506276105
+  },
+  {
+   "id": "cedarvale-park",
+   "centreTime": 28.412119640063306,
+   "time": 27.317884947773628,
+   "standing": 28.649317137108568
+  },
+  {
+   "id": "sandglass-raceway",
+   "centreTime": 30.008613829168326,
+   "time": 27.453004963957174,
+   "standing": 27.522375048162207
+  },
+  {
+   "id": "pebble-hill-kart",
+   "centreTime": 28.538682606146082,
+   "time": 27.61036060290652,
+   "standing": 28.508133950271606
+  },
+  {
+   "id": "islemont-circuit",
+   "centreTime": 28.63383886254593,
+   "time": 27.616741033077126,
+   "standing": 28.521503957544567
+  },
+  {
+   "id": "jadeline-circuit",
+   "centreTime": 28.59877283291681,
+   "time": 27.74783894505549,
+   "standing": 29.19038796959888
+  },
+  {
+   "id": "frostpeak-ring",
+   "centreTime": 30.531844094945956,
+   "time": 27.777407081994816,
+   "standing": 27.94652128094698
+  },
+  {
+   "id": "solana-circuit",
+   "centreTime": 28.767921830900605,
+   "time": 27.82424088946603,
+   "standing": 29.35895928815069
+  },
+  {
+   "id": "birchpark-autodrome",
+   "centreTime": 28.94552726420246,
+   "time": 27.965000955147175,
+   "standing": 29.29446878960261
+  },
+  {
+   "id": "greywold-park",
+   "centreTime": 29.281888844250343,
+   "time": 28.213599016400345,
+   "standing": 29.946422192035442
+  },
+  {
+   "id": "dunecrest",
+   "centreTime": 29.15510783609276,
+   "time": 28.23255093225351,
+   "standing": 29.805344252044666
+  },
+  {
+   "id": "mirage-basin",
+   "centreTime": 31.059135633352245,
+   "time": 28.48236890421553,
+   "standing": 28.951505488136075
+  },
+  {
+   "id": "coral-bay-circuit",
+   "centreTime": 31.705332243694393,
+   "time": 28.656125546075103,
+   "standing": 29.33882859791178
+  },
+  {
+   "id": "palmshade-lagoon",
+   "centreTime": 31.14317396993708,
+   "time": 28.710214920217435,
+   "standing": 29.015853631951057
+  },
+  {
+   "id": "wolfpine-ridge",
+   "centreTime": 30.06946686838694,
+   "time": 28.993209264855494,
+   "standing": 30.028763182130294
+  },
+  {
+   "id": "orchard-bowl",
+   "centreTime": 30.258389206285102,
+   "time": 29.035819752138433,
+   "standing": 30.806897612665573
+  },
+  {
+   "id": "duneside-ring",
+   "centreTime": 30.72465209696282,
+   "time": 29.122720952937144,
+   "standing": 31.06770558139295
+  },
+  {
+   "id": "bluff-point-gp",
+   "centreTime": 30.855174198208104,
+   "time": 29.18028556573336,
+   "standing": 30.197168827948715
+  },
+  {
+   "id": "palmbay-circuit",
+   "centreTime": 30.519710719056356,
+   "time": 29.28315614435621,
+   "standing": 31.06996889584012
+  },
+  {
+   "id": "gullcove-quay",
+   "centreTime": 30.4316415352393,
+   "time": 29.291363666418373,
+   "standing": 29.785847765113306
+  },
+  {
+   "id": "ardenholt-gp",
+   "centreTime": 30.84627117305133,
+   "time": 29.362730335548658,
+   "standing": 31.091120157376977
+  },
+  {
+   "id": "marlow-endurance",
+   "centreTime": 30.887502226608113,
+   "time": 29.38783995327323,
+   "standing": 31.32843908966966
+  },
+  {
+   "id": "glacier-pass",
+   "centreTime": 32.02959705615281,
+   "time": 29.892354788966895,
+   "standing": 29.40435794071671
+  },
+  {
+   "id": "neon-mile",
+   "centreTime": 32.7621332123092,
+   "time": 30.21133773299793,
+   "standing": 29.69930749061867
+  },
+  {
+   "id": "pearlbay-marina",
+   "centreTime": 31.825763844226937,
+   "time": 30.434898672323538,
+   "standing": 32.07189413658882
+  },
+  {
+   "id": "afterglow-arcade",
+   "centreTime": 31.596885569943257,
+   "time": 30.754405936744213,
+   "standing": 28.533003684881407
+  },
+  {
+   "id": "crane-yard-circuit",
+   "centreTime": 33.31883394504315,
+   "time": 30.957048456436326,
+   "standing": 30.320130447772456
+  },
+  {
+   "id": "ultraviolet-loop",
+   "centreTime": 34.634094022455045,
+   "time": 31.29940228485248,
+   "standing": 31.153288675641825
+  },
+  {
+   "id": "ironquay-harbour",
+   "centreTime": 33.743389605516285,
+   "time": 31.304254629079637,
+   "standing": 30.844913499572986
+  },
+  {
+   "id": "rustwater-docks",
+   "centreTime": 34.25388436573239,
+   "time": 31.629106389975856,
+   "standing": 30.293677652039232
+  },
+  {
+   "id": "cherrywood-eight",
+   "centreTime": 34.03778983286317,
+   "time": 32.60939677927437,
+   "standing": 34.33761872500563
+  },
+  {
+   "id": "tangleford",
+   "centreTime": 34.116841906760705,
+   "time": 32.69763343673175,
+   "standing": 33.15724872727648
+  },
+  {
+   "id": "ashgrove-ring",
+   "centreTime": 58.53087132629855,
+   "time": 56.50209924784519,
+   "standing": 58.04887725877477
+  },
+  {
+   "id": "heathermoor-classic",
+   "centreTime": 58.8831480634654,
+   "time": 57.219180507128605,
+   "standing": 58.87908786775572
+  },
+  {
+   "id": "lantern-bend",
+   "centreTime": 59.71620452466844,
+   "time": 57.55480481265624,
+   "standing": 58.98604029624637
+  },
+  {
+   "id": "longmeadow-classic",
+   "centreTime": 59.47054795154523,
+   "time": 57.71521697707451,
+   "standing": 59.37428414236545
+  }
+ ]
+}

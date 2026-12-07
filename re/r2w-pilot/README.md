@@ -33,18 +33,29 @@ the preset store and its failure paths, with no fixture and no browser:
 ./build/r2w_pilot selftest
 ```
 
+JSON contract — every offline command that accepts `--json` must write exactly
+one parseable document to stdout. This is what CI runs:
+
+```sh
+./test/tools/json-contract.sh
+```
+
 Reserve sweep — one `drive --plan` per circuit in the fixture, asserting that a
 deliberately huge `--reserve` is clamped to a feasible offset instead of
-throwing or collapsing the corridor. This is what CI runs:
+throwing or collapsing the corridor:
 
 ```sh
 ./test/tools/reserve-sweep.sh          # human output, exit 0 on a full pass
 ./test/tools/reserve-sweep.sh --json   # one JSON document on stdout
 ```
 
-The sweep needs `build/r2w_pilot` and `test/fixture/tracks.bin` (both built or
-committed here); it needs no Chrome and no game session. Expect roughly 58
-circuits at about a second each.
+CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
+contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
+run), the reserve sweep, and `verify` against the committed
+`test/fixture/perfect-laps.json`. These need `build/r2w_pilot` and
+`test/fixture/tracks.bin` (both built or committed here); they need no Chrome
+and no game session. Expect roughly 58 circuits at about a second each for the
+sweep, and about two seconds for `verify`.
 
 ## Commands
 
@@ -56,7 +67,7 @@ sends diagnostics to stderr.
 | --- | --- |
 | `selftest` | Solver and preset-store self-test. |
 | `fixture [--fixture <tracks.bin>] [--manifest <manifest.json>]` | Validate the offline fixture against its manifest. |
-| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. Only works with the untracked `re/rare2win/` JS reference (e.g. `--laps ../rare2win/sim/perfect-laps.json`); that directory is a local-only reference and is not committed, so this row is unavailable on a fresh clone. |
+| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. Use the committed `test/fixture/perfect-laps.json` (a reduced copy: the per-track `centreTime`, `time` and `standing` that `verify` reads) or point `--laps` at `../rare2win/sim/perfect-laps.json` when the untracked JS reference is present. |
 | `survey --fixture <tracks.bin> --out <presets.txt>` | Derive one track preset row per circuit from fixture geometry; `--diff` reports what a write would change and writes nothing. |
 | `presets [--presets <file>] [--fixture <tracks.bin>]` | Show the (track, weather, tyre) preset store and its coverage. |
 | `drive --plan --track <id> [--reserve m] [--presets <file>]` | Resolve the preset and solve the line and speed profile without launching a browser. |

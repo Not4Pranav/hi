@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
-g++ -std=c++17 -O2 -pthread -Wall -Wextra -o build/r2w_pilot \
+# CI passes CXXFLAGS=-Werror to turn any warning into a build failure.
+g++ -std=c++17 -O2 -pthread -Wall -Wextra ${CXXFLAGS:-} -o build/r2w_pilot \
   src/main.cpp src/line.cpp src/lap.cpp src/json.cpp src/fixture.cpp \
   src/net.cpp src/ws.cpp src/cdp.cpp src/chrome.cpp
 echo "built build/r2w_pilot"
