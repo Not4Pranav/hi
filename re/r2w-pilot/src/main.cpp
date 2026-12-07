@@ -1246,6 +1246,7 @@ struct SelftestCase {
 bool selftestPathMargin(std::string& detail);
 std::vector<SelftestCase> selftestSaveTriple();
 std::vector<SelftestCase> selftestStoreFaults();
+std::vector<SelftestCase> selftestSurveyDiffCrlf();
 
 // ---------------------------------------------------------------- selftest
 int cmdSelftest(r2w::JsonSink* sink = nullptr) {
@@ -1825,6 +1826,13 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
     // preset store, so every syscall it makes is failed in turn and the store
     // checked for truncation and stray temp files.
     for (const auto& c : selftestStoreFaults()) check(c.ok, c.what, c.detail);
+  }
+
+  {
+    // The store a Windows checkout hands survey is CRLF while survey writes
+    // LF, so the diff gate has to compare text, not bytes. This drives the
+    // real --diff path over a CRLF copy of a store that matches its rows.
+    for (const auto& c : selftestSurveyDiffCrlf()) check(c.ok, c.what, c.detail);
   }
 
   {
@@ -3312,8 +3320,10 @@ struct SurveyDiff {
 
 // `survey --diff`: the rows this run would write against the store's current
 // `track` rows. A dry run -- nothing is written and no backup is taken.
+// `quiet` suppresses the report itself; the selftest drives this path and must
+// leave stdout alone when it runs under --json.
 int runSurveyDiff(const std::string& path, const std::vector<SurveyRow>& rows,
-                  SurveyDiff* out = nullptr) {
+                  SurveyDiff* out = nullptr, bool quiet = false) {
   const std::string old = surveyReadFile(path);
   if (old.empty() && std::filesystem::exists(path)) {
     std::cerr << "survey --diff: cannot read " << path << "\n";
@@ -3369,15 +3379,16 @@ int runSurveyDiff(const std::string& path, const std::vector<SurveyRow>& rows,
     }
     return kv;
   };
-  std::printf("survey --diff: %s%s\n", path.c_str(),
-              old.empty() ? " (does not exist -- writing would create it)"
-                          : " (dry run; writing would back it up to the same path plus .bak)");
+  if (!quiet)
+    std::printf("survey --diff: %s%s\n", path.c_str(),
+                old.empty() ? " (does not exist -- writing would create it)"
+                            : " (dry run; writing would back it up to the same path plus .bak)");
   int added = 0, changed = 0, unchanged = 0, removed = 0;
   for (const auto& [id, text] : after) {
     const auto it = before.find(id);
     if (it == before.end()) {
       added++;
-      std::printf("  + %s\n", text.c_str());
+      if (!quiet) std::printf("  + %s\n", text.c_str());
       continue;
     }
     if (it->second == text) {
@@ -3385,6 +3396,7 @@ int runSurveyDiff(const std::string& path, const std::vector<SurveyRow>& rows,
       continue;
     }
     changed++;
+    if (quiet) continue;
     std::printf("  ~ %s:", id.c_str());
     const auto a = fields(text), b = fields(it->second);
     for (const auto& [k, v] : a) {
@@ -3402,7 +3414,7 @@ int runSurveyDiff(const std::string& path, const std::vector<SurveyRow>& rows,
     removed++;
     const auto s = skipped.find(id);
     const std::string why = s == skipped.end() ? std::string() : " (" + s->second + ")";
-    std::printf("  - %s%s\n", id.c_str(), why.c_str());
+    if (!quiet) std::printf("  - %s%s\n", id.c_str(), why.c_str());
   }
   const int triples = static_cast<int>(surveyTripleLines(old).size());
   if (out) {
@@ -3412,12 +3424,14 @@ int runSurveyDiff(const std::string& path, const std::vector<SurveyRow>& rows,
     out->removed = removed;
     out->triples = triples;
   }
-  std::printf(
-      "survey --diff: %d unchanged, %d changed, %d added, %d removed track row(s), %d measured "
-      "triple(s) preserved\n",
-      unchanged, changed, added, removed, triples);
-  if (changed == 0 && added == 0 && removed == 0)
-    std::printf("survey --diff: no changes -- the store already matches this fixture\n");
+  if (!quiet) {
+    std::printf(
+        "survey --diff: %d unchanged, %d changed, %d added, %d removed track row(s), %d measured "
+        "triple(s) preserved\n",
+        unchanged, changed, added, removed, triples);
+    if (changed == 0 && added == 0 && removed == 0)
+      std::printf("survey --diff: no changes -- the store already matches this fixture\n");
+  }
   return 0;
 }
 
@@ -5108,6 +5122,93 @@ std::vector<SelftestCase> selftestStoreFaults() {
 
   std::error_code e;
   std::filesystem::remove_all(dir, e);
+  return out;
+}
+
+// `survey --diff` on the store a Windows checkout hands it. actions/checkout
+// leaves core.autocrlf on, so presets/presets.txt is checked out CRLF while
+// survey writes LF; comparing raw lines then reported every track row as
+// changed with every field identical, which hid any real drift behind the
+// noise. The case builds a store survey would write, copies it with CRLF
+// endings, and requires both copies to diff as unchanged.
+std::vector<SelftestCase> selftestSurveyDiffCrlf() {
+  std::vector<SelftestCase> out;
+  auto add = [&](bool ok, std::string what, std::string detail) {
+    out.push_back({ok, std::move(what), std::move(detail)});
+  };
+  const std::string what =
+      "survey --diff: a CRLF store reports the same unchanged rows as an LF one";
+
+  std::error_code ec;
+  std::filesystem::path dir;
+  for (int i = 0; i < 8 && dir.empty(); i++) {
+    const auto cand = std::filesystem::temp_directory_path() /
+                      ("r2w-selftest-crlf-" +
+                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                       "-" + std::to_string(i));
+    if (!std::filesystem::exists(cand, ec) && std::filesystem::create_directories(cand, ec)) dir = cand;
+  }
+  if (dir.empty()) {
+    add(false, what, "cannot create a throwaway directory for the two stores");
+    return out;
+  }
+
+  // The two row shapes survey writes: one with an apex window, one without.
+  SurveyRow flat;
+  flat.id = "crlf-flat";
+  flat.geo = "0123456789abcdef";
+  flat.baseFly = 12.0;
+  flat.flickStart = 40.0;
+  flat.flickLen = 12.5;
+  flat.windowed = true;
+  flat.binds = true;
+  SurveyRow apex = flat;
+  apex.id = "crlf-apex";
+  apex.geo = "fedcba9876543210";
+  apex.hasApex = true;
+  apex.apexReserve = 0.60;
+  apex.apexStart = 38.5;
+  apex.apexLen = 3.0;
+  const std::vector<SurveyRow> rows = {flat, apex};
+
+  const std::string lfText = "# a store survey wrote\n"
+                             "weather dry utilMul=1.00 reserveAdd=0.00 flickMul=1.00\n"
+                             "\n"
+                             "triple crlf-flat/dry/soft geo=0123456789abcdef confidence=measured\n"
+                             "\n" +
+                             surveyRowText(flat) + "\n" + surveyRowText(apex) + "\n";
+  std::string crlfText;
+  crlfText.reserve(lfText.size() + 8);
+  for (char ch : lfText) {
+    if (ch == '\n') crlfText += '\r';
+    crlfText += ch;
+  }
+
+  const std::string lfPath = (dir / "presets-lf.txt").string();
+  const std::string crlfPath = (dir / "presets-crlf.txt").string();
+  if (!writeAll(lfPath, lfText) || !writeAll(crlfPath, crlfText)) {
+    add(false, what, "cannot write the LF and CRLF stores");
+  } else {
+    SurveyDiff lfDiff, crlfDiff;
+    const int lfRc = runSurveyDiff(lfPath, rows, &lfDiff, true);
+    const int crlfRc = runSurveyDiff(crlfPath, rows, &crlfDiff, true);
+    const auto counts = [](const char* name, const SurveyDiff& d) {
+      return std::string(name) + " " + std::to_string(d.unchanged) + " unchanged, " +
+             std::to_string(d.changed) + " changed, " + std::to_string(d.added) + " added, " +
+             std::to_string(d.removed) + " removed, " + std::to_string(d.triples) + " triple(s)";
+    };
+    // An unchanged row count alone would pass if the reader dropped the lines
+    // and every row came back "removed", so the shape of both diffs is fixed.
+    const bool ok = lfRc == 0 && crlfRc == 0 && lfDiff.unchanged == 2 && lfDiff.changed == 0 &&
+                    lfDiff.added == 0 && lfDiff.removed == 0 && crlfDiff.unchanged == 2 &&
+                    crlfDiff.changed == 0 && crlfDiff.added == 0 && crlfDiff.removed == 0 &&
+                    crlfDiff.triples == 1;
+    add(ok, what,
+        ok ? counts("lf:", lfDiff) + "; " + counts("crlf:", crlfDiff)
+           : "rc " + std::to_string(lfRc) + "/" + std::to_string(crlfRc) + "; " +
+                 counts("lf:", lfDiff) + "; " + counts("crlf:", crlfDiff));
+  }
+  std::filesystem::remove_all(dir, ec);
   return out;
 }
 
