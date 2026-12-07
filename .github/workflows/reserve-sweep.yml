@@ -4,9 +4,11 @@ on:
   push:
     paths:
       - 're/r2w-pilot/**'
+      - '.github/workflows/reserve-sweep.yml'
   pull_request:
     paths:
       - 're/r2w-pilot/**'
+      - '.github/workflows/reserve-sweep.yml'
   workflow_dispatch:
 
 jobs:
