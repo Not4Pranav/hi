@@ -22,7 +22,8 @@ build.bat                  :: -> build\r2w_pilot.exe
 
 A CMake project is also provided (`cmake -B build && cmake --build build`).
 `build.bat` and the CMake MSVC path are the only supported ways to produce the
-shipped Windows binary.
+shipped Windows binary. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
+sets it to `/WX`), and forces `/utf-8` plus `_CRT_SECURE_NO_WARNINGS`.
 
 ## Offline checks
 
@@ -52,10 +53,13 @@ throwing or collapsing the corridor:
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run), the reserve sweep, and `verify` against the committed
-`test/fixture/perfect-laps.json`. These need `build/r2w_pilot` and
-`test/fixture/tracks.bin` (both built or committed here); they need no Chrome
-and no game session. Expect roughly 58 circuits at about a second each for the
-sweep, and about two seconds for `verify`.
+`test/fixture/perfect-laps.json`. A second `windows-latest` job builds the
+shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the JSON
+contract, `survey --diff` and the reserve sweep against `build\r2w_pilot.exe`,
+and uploads the exe as the `r2w-pilot-windows-x64` artifact. These need
+`build/r2w_pilot` and `test/fixture/tracks.bin` (both built or committed here);
+they need no Chrome and no game session. Expect roughly 58 circuits at about a
+second each for the sweep, and about two seconds for `verify`.
 
 ## Commands
 

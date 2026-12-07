@@ -42,3 +42,46 @@ jobs:
           # working-directory default, so spell the checkout-relative path out.
           path: ${{ github.workspace }}/re/r2w-pilot/reserve-sweep.json
           if-no-files-found: warn
+
+  windows-msvc:
+    # The shipped binary is MSVC x64 with a static CRT, which the Linux job
+    # cannot produce. Build it here with /WX and run the same offline checks
+    # against the .exe, so MSVC-only warnings and any Windows runtime
+    # difference fail the run instead of shipping.
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+      - name: Build (warnings are errors)
+        shell: cmd
+        env:
+          CXXFLAGS: /WX
+        run: build.bat
+      - name: Self-test
+        run: ./build/r2w_pilot.exe selftest
+      - name: JSON contract
+        # Invoke through bash: Git Bash does not honour the exec bit, and the
+        # script needs python on PATH (it falls back to `python` on Windows).
+        run: bash test/tools/json-contract.sh --bin build/r2w_pilot.exe
+      - name: Preset store is not stale
+        run: >-
+          ./build/r2w_pilot.exe survey --fixture test/fixture/tracks.bin
+          --out presets/presets.txt --diff
+      - name: Reserve clamp sweep (JSON)
+        run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
+      - name: Upload Windows binary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r2w-pilot-windows-x64
+          # Actions paths resolve against the workspace root, not the run
+          # step's working-directory default.
+          path: ${{ github.workspace }}/re/r2w-pilot/build/r2w_pilot.exe
+          if-no-files-found: warn

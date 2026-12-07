@@ -24,6 +24,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Python only parses the captured stdout; Git Bash on Windows ships `python`
+# but not always `python3`.
+python=$(command -v python3 || command -v python || true)
+[ -n "$python" ] || { echo "json-contract: no python3 or python on PATH" >&2; exit 2; }
+
 [ -x "$bin" ] || { echo "json-contract: no binary at $bin (run ./build.sh first)" >&2; exit 2; }
 cd "$pilot"
 [ -f "$fixture" ] || { echo "json-contract: no fixture at $fixture" >&2; exit 2; }
@@ -47,7 +52,7 @@ check() {
     fail "$name" "stdout is empty (rc=$rc, stderr: $(head -1 "$err"))"
     return
   fi
-  if ! python3 - "$out" <<'PY'
+  if ! "$python" - "$out" <<'PY'
 import json, sys
 data = open(sys.argv[1], "rb").read()
 # exactly one JSON document: json.loads rejects trailing garbage
