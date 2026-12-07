@@ -1,0 +1,8 @@
+# The preset store is compared line for line by `survey --diff` and rewritten by
+# `survey`, so it has to check out the same on every platform: a CRLF working
+# tree (the Windows default) made every track row look changed. Keep it LF in
+# both the index and the worktree.
+presets/presets.txt text eol=lf
+
+# The fixture is a binary track record; any line-ending conversion would corrupt it.
+test/fixture/tracks.bin binary

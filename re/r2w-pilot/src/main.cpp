@@ -3177,6 +3177,9 @@ std::string preservedTriples(const std::string& path) {
   if (!f) return {};
   std::string keep, pending, line;
   while (std::getline(f, line)) {
+    // A CRLF store would otherwise carry the '\r' into the rewritten file,
+    // mixing endings in a file survey writes as LF.
+    if (!line.empty() && line.back() == '\r') line.pop_back();
     const auto first = line.find_first_not_of(" \t");
     if (first == std::string::npos) {
       pending.clear();
@@ -3200,10 +3203,32 @@ std::string preservedTriples(const std::string& path) {
   return keep;
 }
 
+// Store text with every line ending folded to '\n'. A Windows checkout hands
+// this tool a CRLF presets.txt (core.autocrlf, which actions/checkout sets)
+// while survey writes LF, and comparing raw lines then reports every track row
+// as changed with every field identical -- the diff gate could never see a
+// real drift behind it. Line endings are not preset data, so they are folded
+// once here and every reader of the store sees the same text on both platforms.
+std::string normalizeStoreText(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size(); i++) {
+    if (text[i] != '\r') {
+      out += text[i];
+      continue;
+    }
+    // CRLF collapses to the LF that follows; a lone CR is a line break too.
+    if (i + 1 < text.size() && text[i + 1] == '\n') continue;
+    out += '\n';
+  }
+  return out;
+}
+
 std::string surveyReadFile(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
   if (!f) return {};
-  return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  return normalizeStoreText(
+      std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
 }
 
 // The `triple` rows of a store, verbatim and in file order. Used to prove a
