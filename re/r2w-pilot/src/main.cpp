@@ -26,6 +26,11 @@
 #include <vector>
 
 #ifdef _WIN32
+// windows.h pulls in the obsolete winsock.h unless this is set, and winsock.h
+// before winsock2.h (from net.h) makes the two headers clash.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <io.h>
 #include <windows.h>
 #else
