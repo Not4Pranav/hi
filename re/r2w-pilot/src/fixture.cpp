@@ -58,22 +58,22 @@ std::vector<TrackFixture> loadFixture(const std::string& path) {
     if (off + PER_TRACK > static_cast<int64_t>(buf.size())) throw std::runtime_error("fixture truncated (header)");
     const unsigned char* p = buf.data() + off;
     const unsigned char* recordStart = p;
-    TrackFixture f;
+    TrackFixture rec;
 
     char id[65];
     std::memcpy(id, p, 64);
     id[64] = 0;
-    f.track.id = id;
+    rec.track.id = id;
     p += 64;
 
-    f.track.n = rdI32(p);
+    rec.track.n = rdI32(p);
     p += 4;
-    f.track.ds = rdF64(p);
+    rec.track.ds = rdF64(p);
     p += 8;
-    f.track.length = rdF64(p);
+    rec.track.length = rdF64(p);
     p += 8;
 
-    Car& c = f.car;
+    Car& c = rec.car;
     c.topSpeed = rdF64(p); p += 8;
     c.launchAccel = rdF64(p); p += 8;
     c.brakeDecel = rdF64(p); p += 8;
@@ -83,28 +83,28 @@ std::vector<TrackFixture> loadFixture(const std::string& path) {
     c.accelFadeStart = rdF64(p); p += 8;
     c.boostDuration = rdF64(p); p += 8;
 
-    f.surface.grip = rdF64(p); p += 8;
-    f.surface.drag = rdF64(p); p += 8;
-    f.surface.topMul = rdF64(p); p += 8;
-    f.surface.dirt = rdF64(p) != 0; p += 8;
+    rec.surface.grip = rdF64(p); p += 8;
+    rec.surface.drag = rdF64(p); p += 8;
+    rec.surface.topMul = rdF64(p); p += 8;
+    rec.surface.dirt = rdF64(p) != 0; p += 8;
 
-    const int n = f.track.n;
+    const int n = rec.track.n;
     if (n <= 0) throw std::runtime_error("bad node count in fixture");
     const int64_t need = PER_TRACK + static_cast<int64_t>(n) * 8 * 4;
     if (off + need > static_cast<int64_t>(buf.size())) throw std::runtime_error("fixture truncated (arrays)");
 
-    f.track.x.resize(n);
-    f.track.y.resize(n);
-    f.track.width.resize(n);
-    f.track.kappa.resize(n);
-    for (int i = 0; i < n; i++) { f.track.x[i] = rdF64(p); p += 8; }
-    for (int i = 0; i < n; i++) { f.track.y[i] = rdF64(p); p += 8; }
-    for (int i = 0; i < n; i++) { f.track.width[i] = rdF64(p); p += 8; }
-    for (int i = 0; i < n; i++) { f.track.kappa[i] = rdF64(p); p += 8; }
+    rec.track.x.resize(n);
+    rec.track.y.resize(n);
+    rec.track.width.resize(n);
+    rec.track.kappa.resize(n);
+    for (int i = 0; i < n; i++) { rec.track.x[i] = rdF64(p); p += 8; }
+    for (int i = 0; i < n; i++) { rec.track.y[i] = rdF64(p); p += 8; }
+    for (int i = 0; i < n; i++) { rec.track.width[i] = rdF64(p); p += 8; }
+    for (int i = 0; i < n; i++) { rec.track.kappa[i] = rdF64(p); p += 8; }
 
-    f.digest = digest64(recordStart, static_cast<size_t>(need));
+    rec.digest = digest64(recordStart, static_cast<size_t>(need));
     off += need;
-    out.push_back(std::move(f));
+    out.push_back(std::move(rec));
   }
   return out;
 }

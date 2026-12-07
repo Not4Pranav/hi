@@ -27,9 +27,13 @@
 
 #ifdef _WIN32
 // windows.h pulls in the obsolete winsock.h unless this is set, and winsock.h
-// before winsock2.h (from net.h) makes the two headers clash.
+// before winsock2.h (from net.h) makes the two headers clash. NOMINMAX keeps
+// its min/max macros from breaking std::min({...}) and numeric_limits::max().
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
 #endif
 #include <io.h>
 #include <windows.h>
@@ -832,11 +836,11 @@ PresetStore loadPresetStore(const std::string& path, std::string& source) {
         if (!presetNumber(kv.second, v)) throw std::runtime_error(path + ":" + std::to_string(ln) + ": bad number " + kv.second);
         // witness.<field>: recorded for the staleness check, never applied.
         if (kv.first.rfind("witness.", 0) == 0) {
-          const std::string f = kv.first.substr(8);
+          const std::string field = kv.first.substr(8);
           DrivePreset probe;
-          if (!presetField(probe, f))
-            throw std::runtime_error(path + ":" + std::to_string(ln) + ": unknown witness field " + f);
-          tri.recorded[f] = v;
+          if (!presetField(probe, field))
+            throw std::runtime_error(path + ":" + std::to_string(ln) + ": unknown witness field " + field);
+          tri.recorded[field] = v;
           continue;
         }
         // A pin the resolver has no field for would be dropped by applyTriple,
@@ -1460,29 +1464,29 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
     // sentence has to name the row it replaces so the paste goes over it.
     std::string e;
     const PresetStore s = loadPresetStore("", e);
-    DrivePreset p;
-    p.track = "pebble-hill-kart";
-    p.weather = "dry";
-    p.tyre = "soft";
-    const std::string fresh = measuredTripleNote(s, p, "presets/presets.txt", 27.5176);
+    DrivePreset paste;
+    paste.track = "pebble-hill-kart";
+    paste.weather = "dry";
+    paste.tyre = "soft";
+    const std::string fresh = measuredTripleNote(s, paste, "presets/presets.txt", 27.5176);
     check(fresh.find("in 27.518 s -- paste into presets/presets.txt:") != std::string::npos &&
               fresh.find("replace") == std::string::npos,
           "drive: a row with no existing marker is offered as a fresh paste", fresh);
     PresetStore with = s;
     TriplePreset tri;
-    tri.track = p.track;
-    tri.weather = p.weather;
-    tri.tyre = p.tyre;
+    tri.track = paste.track;
+    tri.weather = paste.weather;
+    tri.tyre = paste.tyre;
     tri.line = 31;
     addTriple(with, tri, "presets/presets.txt", 31);
-    const std::string over = measuredTripleNote(with, p, "presets/presets.txt", 27.5176);
+    const std::string over = measuredTripleNote(with, paste, "presets/presets.txt", 27.5176);
     check(over.find("replace the existing row at presets/presets.txt:31") != std::string::npos,
           "drive: a re-driven combination names the row a paste replaces", over);
     // A circuit survey wrote no row for has nothing for a triple to override,
     // so a row printed there is a paste the loader rejects: `drive` has to say
     // why instead of offering it.
-    check(tripleRowRefusal(s, p.track).empty(),
-          "drive: a circuit with a track row may record a measurement", p.track);
+    check(tripleRowRefusal(s, paste.track).empty(),
+          "drive: a circuit with a track row may record a measurement", paste.track);
     const std::string orphan = tripleRowRefusal(s, "no-such-circuit");
     check(orphan.find("no track row for no-such-circuit") != std::string::npos &&
               orphan.find("loader rejects one without it") != std::string::npos &&
@@ -1674,9 +1678,9 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
     // side of kFlickBindGain. The corner limit is sqrt(grip*util/kappa) and the
     // flick limit sqrt(grip*flickUtil/kappa), with the steering-rate and
     // top-speed caps far above both, so the node's speed alone sets the gain.
-    const double k = 0.004, grip = 20.0, util = 0.85, flickUtil = 1.0;
-    const std::vector<double> kappa{k};
-    const double base = std::sqrt(grip * util / k);
+    const double kappaNode = 0.004, grip = 20.0, util = 0.85, flickUtil = 1.0;
+    const std::vector<double> kappa{kappaNode};
+    const double base = std::sqrt(grip * util / kappaNode);
     const std::vector<double> vAbove{base + 0.11}, vBelow{base + 0.09};
     const FlickBind above =
         measureFlickBind(kappa, vAbove, 1, 1.0, 0.0, 0.0, grip, util, flickUtil, 30.0, 60.0, 1.0);
@@ -1763,20 +1767,20 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
     tri.geo = f.digest;
     s.triples.push_back(tri);
     // The check reads only the key off the preset, so no resolution is needed.
-    DrivePreset p;
-    p.track = tri.track;
-    p.weather = tri.weather;
-    p.tyre = tri.tyre;
+    DrivePreset probe;
+    probe.track = tri.track;
+    probe.weather = tri.weather;
+    probe.tyre = tri.tyre;
     // The note and the fix are one message to the driver, so each case asserts
     // the whole line it would print.
     auto at = [&](const GeometryCheck& c) { return c.why + geometryFix(c.layer, "tracks.bin"); };
 
-    const GeometryCheck good = presetGeometryCheck(s, p, {f});
+    const GeometryCheck good = presetGeometryCheck(s, probe, {f});
     check(at(good).empty(), "geometry: a matching triple over a matching derived row passes",
           at(good));
 
     s.tracks.back().geo = "fedcba9876543210";
-    const GeometryCheck rowStale = presetGeometryCheck(s, p, {f});
+    const GeometryCheck rowStale = presetGeometryCheck(s, probe, {f});
     check(rowStale.layer == GeometryLayer::derived &&
               at(rowStale) == "track two-layer: derived from fixture fedcba9876543210, but this "
                               "fixture is 0123456789abcdef -- re-run survey against tracks.bin "
@@ -1785,7 +1789,7 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
 
     s.tracks.back().geo = f.digest;
     s.triples.back().geo = "fedcba9876543210";
-    const GeometryCheck triStale = presetGeometryCheck(s, p, {f});
+    const GeometryCheck triStale = presetGeometryCheck(s, probe, {f});
     check(triStale.layer == GeometryLayer::triple &&
               at(triStale) == "triple two-layer/dry/soft: measured on fixture fedcba9876543210, "
                               "but this fixture is 0123456789abcdef -- re-measure with drive on "
@@ -1795,7 +1799,7 @@ int cmdSelftest(r2w::JsonSink* sink = nullptr) {
     // When both moved, re-measuring rewrites the marker and the survey pass
     // that follows refreshes the row, so the triple is the first fix named.
     s.tracks.back().geo = "1111111111111111";
-    const GeometryCheck both = presetGeometryCheck(s, p, {f});
+    const GeometryCheck both = presetGeometryCheck(s, probe, {f});
     check(both.layer == GeometryLayer::triple &&
               both.why.find("triple two-layer/dry/soft") == 0,
           "geometry: with both layers stale the triple names the first fix", both.why);
