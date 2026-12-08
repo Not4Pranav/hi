@@ -42,6 +42,21 @@ jobs:
           # working-directory default, so spell the checkout-relative path out.
           path: ${{ github.workspace }}/re/r2w-pilot/reserve-sweep.json
           if-no-files-found: warn
+      - name: Plan invariant sweep (JSON)
+        # Every circuit's solved plan must stay inside the car's grip, speed and
+        # braking limits and the corridor, with no non-finite value. The audit
+        # block drive --plan writes is measured from the solved profiles, so a
+        # regression fails here instead of on a live lap.
+        run: >-
+          ./test/tools/plan-invariants.sh --json >
+          "$GITHUB_WORKSPACE/re/r2w-pilot/plan-invariants.json"
+      - name: Upload invariant report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-invariants
+          path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
+          if-no-files-found: warn
 
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
@@ -94,3 +109,19 @@ jobs:
           # step's working-directory default.
           path: ${{ github.workspace }}/re/r2w-pilot/build/r2w_pilot.exe
           if-no-files-found: warn
+
+  browser-stub:
+    # The live layer -- Chrome launch, CDP attach, agent injection, the session
+    # dump, map and drive -- only runs against a real page. test/stub/index.html
+    # exposes a synthetic practice session, so it can run on the runner's own
+    # Chrome with no game and no network.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (warnings are errors)
+        run: CXXFLAGS=-Werror ./build.sh
+      - name: Stub session (cdp-selftest, map, drive)
+        run: bash test/tools/stub-smoke.sh

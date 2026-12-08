@@ -3094,6 +3094,108 @@ bool solveLivePlan(const r2w::Track& track, const GripState& grip, bool boost,
   }
 }
 
+// The physical invariants a solved plan has to satisfy, worst case over the
+// flying and the standing profile. The solver's own guarantees are the limits:
+// no node above the speed cap (1.3x top while boosting), no corner above the
+// utilisation the solve was allowed to use, no segment braking harder than
+// brakeDecel plus that segment's scrub, and a line inside the corridor. A
+// non-finite value anywhere is a bug in the solve, not a slow lap.
+// `drive --plan` reports this so test/tools/plan-invariants.sh can fail on the
+// circuit that breaks one instead of leaving it to a live lap.
+struct PlanAudit {
+  bool measured = false;  // false when the plan carries no per-node curvature
+  int nodes = 0;
+  int nonFinite = 0;
+  double maxUtil = 0;       // max v^2|kappa|/g over the lap (printed row)
+  double utilCap = 0;       // the highest per-node utilisation the solve allowed
+  // Grip is checked node by node, against that node's own cap: comparing the
+  // lap's worst utilisation with the lap's *widest* cap (the flick window's
+  // full-grip figure) would let a node outside the window hide behind it.
+  double maxUtilFrac = 0;   // worst v^2|kappa|/g over its own node's cap
+  int worstNode = -1;       // the node that set maxUtilFrac
+  double worstNodeUtil = 0; // that node's utilisation
+  double worstNodeCap = 0;  // and the cap it was solved at
+  double maxSpeedFrac = 0;  // max v / (boost ? 1.3 * top : top)
+  double maxBrakeFrac = 0;  // max implied braking / (brakeDecel + scrub)
+  bool inside = true;
+  double maxOffsetFrac = 0;
+  int boostNodes = 0;
+  double boostSeconds = 0;
+  int boostUses = 0;
+};
+
+PlanAudit auditPlan(const LivePlan& plan, const GripState& grip, const DrivePreset& preset) {
+  PlanAudit a;
+  const int n = plan.line.n;
+  a.nodes = n;
+  a.inside = plan.audit.inside;
+  a.maxOffsetFrac = plan.audit.maxOffsetFrac;
+  const int segs = static_cast<int>(plan.line.seg.size());
+  const std::vector<double>& kappa = plan.line.kappa;
+  if (n <= 0 || static_cast<int>(kappa.size()) != n) return a;  // nothing measurable
+  a.measured = true;
+  const auto finite = [](double v) { return std::isfinite(v); };
+  a.utilCap = std::max(preset.util, preset.flickUtil);
+  if (static_cast<int>(plan.utilAt.size()) == n) {
+    a.utilCap = 0;
+    for (const double u : plan.utilAt) a.utilCap = std::max(a.utilCap, u);
+  }
+  // The cap each node was actually solved at: the plan's per-node table when it
+  // carries one, otherwise the preset's uniform figure.
+  const auto capAt = [&](int i) {
+    if (static_cast<int>(plan.utilAt.size()) == n) return plan.utilAt[i];
+    return preset.util;
+  };
+  for (int i = 0; i < n; i++) {
+    if (!finite(plan.line.x[i]) || !finite(plan.line.y[i])) a.nonFinite++;
+    if (i < static_cast<int>(plan.line.z.size()) && !finite(plan.line.z[i])) a.nonFinite++;
+    if (i < static_cast<int>(plan.lineOff.size()) && !finite(plan.lineOff[i])) a.nonFinite++;
+  }
+  const double g = std::max(1e-9, grip.grip);
+  const double top = std::max(1e-9, grip.car.topSpeed * grip.surf.topMul);
+  const double brake = std::max(1e-9, grip.car.brakeDecel);
+  auto scan = [&](const r2w::Profile& p, bool standing) {
+    int boostNodes = 0;
+    for (int i = 0; i < n; i++) {
+      if (!finite(p.v[i]) || !finite(p.steer[i]) || !finite(p.throttle[i]) ||
+          !finite(p.brake[i]))
+        a.nonFinite++;
+      if (!finite(p.v[i])) continue;
+      const double util = p.v[i] * p.v[i] * std::fabs(kappa[i]) / g;
+      a.maxUtil = std::max(a.maxUtil, util);
+      const double cap = capAt(i);
+      const double frac = util / std::max(1e-9, cap);
+      if (frac > a.maxUtilFrac) {
+        a.maxUtilFrac = frac;
+        a.worstNode = i;
+        a.worstNodeUtil = util;
+        a.worstNodeCap = cap;
+      }
+      a.maxSpeedFrac = std::max(a.maxSpeedFrac, p.v[i] / (p.boost[i] ? top * 1.3 : top));
+      if (p.boost[i]) boostNodes++;
+    }
+    for (int i = 0; i < n; i++) {
+      const int j = (i + 1) % n;
+      // A standing plan starts at rest and crosses the finish line at speed,
+      // so its last segment is not a braking segment.
+      if (standing && i == n - 1) continue;
+      if (!finite(p.v[i]) || !finite(p.v[j])) continue;
+      const double seg = i < segs ? plan.line.seg[i] : plan.line.ds;
+      if (!(seg > 0)) continue;
+      const double implied = (p.v[j] * p.v[j] - p.v[i] * p.v[i]) / (2 * seg);
+      if (implied >= 0 || !finite(implied)) continue;
+      const double u = std::min(1.0, p.v[j] * p.v[j] * std::fabs(kappa[j]) / g);
+      a.maxBrakeFrac = std::max(a.maxBrakeFrac, -implied / (brake + u * u));
+    }
+    a.boostNodes = std::max(a.boostNodes, boostNodes);
+    a.boostSeconds = std::max(a.boostSeconds, p.stats.boostSeconds);
+    a.boostUses = std::max(a.boostUses, p.stats.boostUses);
+  };
+  scan(plan.fly, false);
+  scan(plan.stand, true);
+  return a;
+}
+
 // A reserve wider than the corridor allows was clamped inside solveLivePlan:
 // say so, and pin the applied value into the preset so the printed row and the
 // JSON name the reserve that actually ran.
@@ -4362,6 +4464,12 @@ int drivePlan(const BrowserArgs& a, r2w::JsonSink* sink) {
                 plan.stand.time - plan.fly.time);
     std::printf("    inside corridor: %s   max offset %.1f%%\n", plan.audit.inside ? "yes" : "NO",
                 100 * plan.audit.maxOffsetFrac);
+    const PlanAudit audit = auditPlan(plan, g, preset);
+    std::printf(
+        "    invariants: non-finite %d, grip %.3f/%.2f (worst node %d at %.3f/%.2f), speed "
+        "%.3f of cap, braking %.3f of limit, boost %d node(s)\n",
+        audit.nonFinite, audit.maxUtil, audit.utilCap, audit.worstNode, audit.worstNodeUtil,
+        audit.worstNodeCap, audit.maxSpeedFrac, audit.maxBrakeFrac, audit.boostNodes);
   }
   std::printf("  row: %s\n", measuredTripleRow(preset, a.reserveSet).c_str());
 
@@ -4393,12 +4501,28 @@ int drivePlan(const BrowserArgs& a, r2w::JsonSink* sink) {
       << ",\"geometry\":" << r2w::jsonQuote(geo.why)
       << ",\"geometryLayer\":" << r2w::jsonQuote(geometryLayerName(geo.layer))
       << ",\"row\":" << r2w::jsonQuote(measuredTripleRow(preset, a.reserveSet));
-    if (solved)
+    if (solved) {
+      const PlanAudit audit = auditPlan(plan, g, preset);
       o << ",\"plan\":{\"centre\":" << fmt("%.6f", plan.centre.time) << ",\"fly\":"
         << fmt("%.6f", plan.fly.time) << ",\"stand\":" << fmt("%.6f", plan.stand.time)
         << ",\"inside\":" << (plan.audit.inside ? "true" : "false")
-        << ",\"maxOffsetFrac\":" << fmt("%.6f", plan.audit.maxOffsetFrac) << "}";
-    else
+        << ",\"maxOffsetFrac\":" << fmt("%.6f", plan.audit.maxOffsetFrac) << "}"
+        << ",\"audit\":{\"measured\":" << (audit.measured ? "true" : "false")
+        << ",\"nodes\":" << audit.nodes << ",\"nonFinite\":" << audit.nonFinite
+        << ",\"maxUtil\":" << fmt("%.6f", audit.maxUtil)
+        << ",\"utilCap\":" << fmt("%.6f", audit.utilCap)
+        << ",\"maxUtilFrac\":" << fmt("%.6f", audit.maxUtilFrac)
+        << ",\"worstNode\":" << audit.worstNode
+        << ",\"worstNodeUtil\":" << fmt("%.6f", audit.worstNodeUtil)
+        << ",\"worstNodeCap\":" << fmt("%.6f", audit.worstNodeCap)
+        << ",\"maxSpeedFrac\":" << fmt("%.6f", audit.maxSpeedFrac)
+        << ",\"maxBrakeFrac\":" << fmt("%.6f", audit.maxBrakeFrac)
+        << ",\"inside\":" << (audit.inside ? "true" : "false")
+        << ",\"maxOffsetFrac\":" << fmt("%.6f", audit.maxOffsetFrac)
+        << ",\"boostNodes\":" << audit.boostNodes
+        << ",\"boostSeconds\":" << fmt("%.6f", audit.boostSeconds)
+        << ",\"boostUses\":" << audit.boostUses << "}";
+    } else
       o << ",\"plan\":null,\"error\":" << r2w::jsonQuote(why);
     o << ",\"ok\":" << (ok ? "true" : "false") << "}";
     sink->emit(o.str());
