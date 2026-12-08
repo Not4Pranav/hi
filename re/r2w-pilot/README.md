@@ -56,7 +56,9 @@ run), the reserve sweep, and `verify` against the committed
 `test/fixture/perfect-laps.json`. A second `windows-latest` job builds the
 shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the JSON
 contract, `survey --diff` and the reserve sweep against `build\r2w_pilot.exe`,
-and uploads the exe as the `r2w-pilot-windows-x64` artifact. These need
+configures and builds the CMake project too so its MSVC flags are compiled
+rather than only reviewed, and uploads the exe as the
+`r2w-pilot-windows-x64` artifact. These need
 `build/r2w_pilot` and `test/fixture/tracks.bin` (both built or committed here);
 they need no Chrome and no game session. Expect roughly 58 circuits at about a
 second each for the sweep, and about two seconds for `verify`.

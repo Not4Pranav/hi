@@ -24,7 +24,9 @@ add_executable(r2w_pilot
 )
 
 if(MSVC)
-  target_compile_options(r2w_pilot PRIVATE /W4 /O2)
+  # Mirror build.bat (plus CI's CXXFLAGS=/WX); /MT comes from the runtime above.
+  target_compile_options(r2w_pilot PRIVATE
+    /W4 /O2 /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /WX)
   target_link_libraries(r2w_pilot PRIVATE ws2_32)
 else()
   find_package(Threads REQUIRED)

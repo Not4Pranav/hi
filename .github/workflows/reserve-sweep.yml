@@ -64,6 +64,15 @@ jobs:
         env:
           CXXFLAGS: /WX
         run: build.bat
+      - name: Configure and build with CMake
+        # The CMake MSVC branch is a supported way to produce the shipped exe,
+        # so compile it too: /utf-8, _CRT_SECURE_NO_WARNINGS and /WX drift from
+        # build.bat fail here instead of only being reviewed by eye.
+        run: |
+          cmake -B build-cmake -A x64
+          cmake --build build-cmake --config Release
+      - name: Self-test (CMake build)
+        run: ./build-cmake/Release/r2w_pilot.exe selftest
       - name: Self-test
         run: ./build/r2w_pilot.exe selftest
       - name: JSON contract
