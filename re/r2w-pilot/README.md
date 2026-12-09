@@ -70,7 +70,7 @@ lap time (`lapTime`). Because the Windows job runs the same sweep against the
 MSVC binary that ships, CI compares the two reports:
 
 ```sh
-./test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> [--tol 1e-4] [--lap-tol 1e-3]
+./test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> [--tol 1e-4] [--lap-tol 1e-3] [--summary <file.md>]
 ```
 
 This fails when a circuit's worst-node utilisation, that node's cap or the lap's
@@ -80,7 +80,10 @@ compiler or optimiser difference that changes the solved plan is a red run rathe
 than an assumption. The lap time matters because the grip fractions often sit
 exactly at a cap, so a slow solver difference can leave them equal and still
 change the plan. A different worst-node index with the same numbers is allowed
-and counted, since many nodes share a cap.
+and counted, since many nodes share a cap. `--summary <file>` appends the
+max-delta table and the tie count to that file as markdown; CI passes
+`$GITHUB_STEP_SUMMARY`, so drift inside the tolerance is visible on the run
+page without opening the log.
 
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
