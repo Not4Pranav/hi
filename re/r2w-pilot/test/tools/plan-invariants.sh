@@ -6,7 +6,8 @@
 # solved at (not just the lap's widest cap), no node above the speed cap (1.3x
 # top while boosting), no segment
 # braking harder than brakeDecel plus its scrub, the line inside the corridor,
-# and boost nodes that agree with the timed boost uses.
+# boost nodes that agree with the timed boost uses, and a reported worst node
+# that agrees with the lap's utilisation fraction.
 #
 #   test/tools/plan-invariants.sh [--bin build/r2w_pilot] \
 #                                 [--fixture test/fixture/tracks.bin] [--json]
@@ -18,8 +19,10 @@
 # the fixture holds.
 #
 # With --json, a single machine-readable document is written to stdout (progress
-# and diagnostics go to stderr); the exit code is 0 on a full pass, 1 on any
-# failure, 2 on a usage or setup error.
+# and diagnostics go to stderr), and each result row carries the worst-node
+# numbers under `audit` so test/tools/plan-parity.sh can compare two runs (the
+# Linux g++ build and the MSVC binary that ships). The exit code is 0 on a full
+# pass, 1 on any failure, 2 on a usage or setup error.
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -33,7 +36,7 @@ while [ $# -gt 0 ]; do
     --bin) bin=$2; shift 2 ;;
     --fixture) fixture=$2; shift 2 ;;
     --json) json=1; shift ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "plan-invariants: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -143,14 +146,21 @@ if max_util > 1.0 + 1e-6:
 # Per node, against that node's own cap: the flick window lifts the cap on one
 # stretch, so a node outside it cannot be excused by the lap-wide figure.
 util_frac = num("maxUtilFrac")
+node_util = num("worstNodeUtil")
+node_cap = num("worstNodeCap")
 if util_frac > 1.0 + 1e-6:
-    worst = audit.get("worstNode")
-    node_util = num("worstNodeUtil")
-    node_cap = num("worstNodeCap")
     fail("node %r grip %.6f above its own %.6f (%.4f of the cap)"
-         % (worst, node_util, node_cap, util_frac))
+         % (audit.get("worstNode"), node_util, node_cap, util_frac))
 if not isinstance(audit.get("worstNode"), int) or audit["worstNode"] < 0:
     fail("worstNode %r is not a node index" % (audit.get("worstNode"),))
+if node_cap <= 0:
+    fail("worstNodeCap %.6f is not positive" % node_cap)
+# The named worst node must be the node that set the lap fraction: the sweep
+# and plan-parity both report these numbers, so they cannot disagree.
+node_frac = node_util / max(1e-9, node_cap)
+if abs(node_frac - util_frac) > 1e-5:
+    fail("worst node %.6f/%.6f is %.6f of its cap but maxUtilFrac is %.6f"
+         % (node_util, node_cap, node_frac, util_frac))
 
 speed = num("maxSpeedFrac")
 if speed > 1.0 + 1e-6:
@@ -178,24 +188,33 @@ if boost_nodes == 0 and (boost_seconds > 0 or boost_uses > 0):
 if boost_nodes > 0 and (boost_seconds <= 0 or boost_uses < 1):
     fail("%d boost node(s) with no timed use" % boost_nodes)
 
+# The third tab field is the machine-readable part: the numbers plan-parity
+# compares between the Linux and Windows sweeps. The standing lap time is the
+# drift-sensitive one: the grip fractions often sit exactly at a cap, so a slow
+# solver difference can leave them equal and still change the plan.
 print("ok\tgrip worst node %.4f/%.2f (lap max %.4f/%.2f), speed %.4f of cap, "
-      "braking %.4f of limit, boost %d node(s)"
-      % (num("worstNodeUtil"), num("worstNodeCap"), max_util, util_cap, speed, brake,
-         boost_nodes))
+      "braking %.4f of limit, boost %d node(s), lap %.4f s\t%s"
+      % (node_util, node_cap, max_util, util_cap, speed, brake, boost_nodes,
+         plan["stand"],
+         json.dumps({"worstNode": audit.get("worstNode"), "worstNodeUtil": node_util,
+                     "worstNodeCap": node_cap, "maxUtilFrac": util_frac,
+                     "lapTime": float(plan["stand"])},
+                    sort_keys=True, separators=(",", ":"))))
 PY
 ) || verdict="fail	checker failed"
 
   tab=$'\t'
-  status=${verdict%%"$tab"*}
-  detail=${verdict#*"$tab"}
+  IFS=$tab read -r status detail numbers <<<"$verdict" || true
+  if [ -z "$status" ]; then status=fail; detail='checker produced no verdict'; fi
 
   if [ "$status" = ok ]; then
     printf 'ok   %-24s %s\n' "$id" "$detail" >&3
-    printf '{"track":%s,"ok":true,"problems":null}\n' "$(json_str "$id")" >> "$results_file"
+    printf '{"track":%s,"ok":true,"problems":null,"audit":%s}\n' \
+      "$(json_str "$id")" "${numbers:-null}" >> "$results_file"
   else
     failed=$((failed + 1))
     printf 'FAIL %s: %s\n' "$id" "$detail" >&3
-    printf '{"track":%s,"ok":false,"problems":%s}\n' \
+    printf '{"track":%s,"ok":false,"problems":%s,"audit":null}\n' \
       "$(json_str "$id")" "$(json_str "$detail")" >> "$results_file"
   fi
 done

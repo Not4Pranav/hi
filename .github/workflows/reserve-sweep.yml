@@ -100,6 +100,22 @@ jobs:
           --out presets/presets.txt --diff
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
+      - name: Plan invariant sweep (JSON)
+        # The Linux job audits a g++ build; this audits the exe that ships. The
+        # reports are compared by the plan-parity job, so a compiler difference
+        # that changes the solved plan fails here instead of going unnoticed.
+        # Relative output path: the step's working-directory is re/r2w-pilot,
+        # and a Windows-style $GITHUB_WORKSPACE does not survive `>` in bash.
+        run: >-
+          bash test/tools/plan-invariants.sh --bin build/r2w_pilot.exe --json >
+          plan-invariants.json
+      - name: Upload invariant report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-invariants-windows
+          path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
+          if-no-files-found: warn
       - name: Upload Windows binary
         if: always()
         uses: actions/upload-artifact@v4
@@ -109,6 +125,42 @@ jobs:
           # step's working-directory default.
           path: ${{ github.workspace }}/re/r2w-pilot/build/r2w_pilot.exe
           if-no-files-found: warn
+
+  plan-parity:
+    # Compiler drift guard. The two sweeps audit the same fixture with the same
+    # solver, one built by g++ and one by MSVC. Their per-node grip numbers must
+    # agree, or the Linux invariant sweep says nothing about the binary that
+    # ships. `always()` keeps the report coming even when a sweep itself failed,
+    # so the log names the real cause instead of only "skipped".
+    needs: [reserve-sweep, windows-msvc]
+    if: always()
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the Linux report
+        uses: actions/download-artifact@v4
+        with:
+          name: plan-invariants
+          path: re/r2w-pilot/linux-report
+      - name: Fetch the Windows report
+        uses: actions/download-artifact@v4
+        with:
+          name: plan-invariants-windows
+          path: re/r2w-pilot/windows-report
+      - name: Compare worst-node numbers and lap times (Linux vs MSVC)
+        # 1e-4 of a grip fraction: tight enough that a node moving from 0.85 to
+        # 0.90 fails, loose enough that libm and optimiser noise does not. The
+        # grip fractions often sit exactly at a cap, so the standing lap time is
+        # compared too, to 1e-3 s: it moves when a slow solver difference does
+        # not show in the fractions. The step prints the largest delta per
+        # field, so real drift is visible even when it is inside the tolerance.
+        run: >-
+          bash test/tools/plan-parity.sh
+          --linux linux-report/plan-invariants.json
+          --windows windows-report/plan-invariants.json --tol 1e-4 --lap-tol 1e-3
 
   browser-stub:
     # The live layer -- Chrome launch, CDP attach, agent injection, the session

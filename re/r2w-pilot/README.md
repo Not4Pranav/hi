@@ -55,29 +55,50 @@ stays inside the car's own limits: no non-finite value, no node above the
 utilisation that node was solved at (checked per node, so a corner outside the
 flick window cannot hide behind the lap's widened cap), no node above the speed
 cap (1.3x top while boosting), no segment braking harder than `brakeDecel` plus
-its scrub, the line
-inside the corridor, and boost nodes that agree with the timed boost uses:
+its scrub, the line inside the corridor, boost nodes that agree with the timed
+boost uses, and a reported worst node that matches the lap's utilisation
+fraction:
 
 ```sh
 ./test/tools/plan-invariants.sh          # human output, exit 0 on a full pass
 ./test/tools/plan-invariants.sh --json   # one JSON document on stdout
 ```
 
+Each `--json` result row carries the audit's worst-node numbers
+(`worstNode`, `worstNodeUtil`, `worstNodeCap`, `maxUtilFrac`) and the standing
+lap time (`lapTime`). Because the Windows job runs the same sweep against the
+MSVC binary that ships, CI compares the two reports:
+
+```sh
+./test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> [--tol 1e-4] [--lap-tol 1e-3]
+```
+
+This fails when a circuit's worst-node utilisation, that node's cap or the lap's
+utilisation fraction differs by more than `--tol` (absolute, default 1e-4), or
+its standing lap time by more than `--lap-tol` seconds (default 1e-3), so a
+compiler or optimiser difference that changes the solved plan is a red run rather
+than an assumption. The lap time matters because the grip fractions often sit
+exactly at a cap, so a slow solver difference can leave them equal and still
+change the plan. A different worst-node index with the same numbers is allowed
+and counted, since many nodes share a cap.
+
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
-run), the reserve sweep, the plan-invariant sweep, and `verify` against the
-committed `test/fixture/perfect-laps.json`. A second `windows-latest` job builds
-the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the JSON
-contract, `survey --diff` and the reserve sweep against `build\r2w_pilot.exe`,
+run) and the reserve and plan-invariant sweeps. A second `windows-latest` job
+builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
+JSON contract, `survey --diff` and both sweeps against `build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
-rather than only reviewed, and uploads the exe as the
-`r2w-pilot-windows-x64` artifact. A third `ubuntu-latest` job runs
+rather than only reviewed, and uploads the exe as the `r2w-pilot-windows-x64`
+artifact plus its invariant report as `plan-invariants-windows`. A third job,
+`plan-parity`, fetches the Linux and Windows invariant reports and fails when
+their worst-node numbers differ by more than 1e-4 or their lap times by more
+than 1e-3 s, so the shipped binary is audited and compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/tools/stub-smoke.sh`: `cdp-selftest`, `map` and a short `drive` against
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
 compiled and exercised. These need
 `build/r2w_pilot` and `test/fixture/tracks.bin` (both built or committed here);
 they need no Chrome and no game session. Expect roughly 58 circuits at about a
-second each for the sweep, and about two seconds for `verify`.
+second each for each sweep.
 
 ## Commands
 
@@ -128,7 +149,8 @@ game and no network.
 - `src/` — solver (`line.cpp`, `lap.cpp`), fixture reader, JSON, and the
   Chrome/CDP/agent plumbing.
 - `test/fixture/` — committed `tracks.bin` plus its `manifest.json`.
-- `test/tools/` — `reserve-sweep.sh` and the Chrome environment setup.
+- `test/tools/` — the contract and sweep scripts (including `plan-parity.sh`)
+  and the Chrome environment setup.
 - `test/stub/` — a synthetic practice session for exercising the browser path
   without the real game.
 - `presets/` — the shipped preset store (`presets.txt`).
