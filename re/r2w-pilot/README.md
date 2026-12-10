@@ -93,12 +93,25 @@ and any digest mismatch to that file as markdown; CI passes
 page without opening the log. The `--json` output also carries each circuit's
 two digests under `digests`.
 
+Gate self-check — proves the `verify` gate fails on drift instead of only
+passing a matching reference. It runs `verify` once against the committed
+reference, which must exit 0 and print `gate: PASS`, then again against a copy
+with one circuit's flying lap time moved by 50 ms, which must exit non-zero and
+print `gate: FAIL`:
+
+```sh
+./test/tools/gate-drift.sh
+```
+
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
-`--summary` max-delta table lands on the run page. A second `windows-latest` job
+`--summary` max-delta table lands on the run page. The same job then runs
+`test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms and
+requires `verify` to exit non-zero with `gate: FAIL`, so the gate is proven to
+catch drift. A second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
 JSON contract, `survey --diff`, `verify` against the same perfect laps with the
 same gate and job summary, and both sweeps against `build\r2w_pilot.exe`,

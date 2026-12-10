@@ -80,6 +80,11 @@ jobs:
           --laps test/fixture/perfect-laps.json
           --out "$GITHUB_WORKSPACE/re/r2w-pilot/verify.json"
           --summary "$GITHUB_STEP_SUMMARY"
+      - name: Gate catches a changed lap time
+        # Proves the gate is a gate: one reference lap time is moved by 50 ms,
+        # and verify must exit non-zero and print "gate: FAIL". Without this, a
+        # gate that silently passed everything would look like a real match.
+        run: bash test/tools/gate-drift.sh
       - name: Upload verify report
         if: always()
         uses: actions/upload-artifact@v4
