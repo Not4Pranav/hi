@@ -58,6 +58,36 @@ jobs:
           path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
           if-no-files-found: warn
 
+  reference-verify:
+    # The port must match the JS tool it was ported from, not only another C++
+    # build. `test/fixture/perfect-laps.json` is a committed, reduced copy of
+    # the JS reference's perfect laps (the fields `verify` reads), so this job
+    # runs with no JS checkout and no game session. `--summary` writes the
+    # max-delta table to the job summary.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (warnings are errors)
+        run: CXXFLAGS=-Werror ./build.sh
+      - name: Verify against the JS reference perfect laps
+        # Fails when the median or worst flying lap differs by more than the
+        # gate verify prints, or when a circuit is missing from the reference.
+        run: >-
+          ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json
+          --out "$GITHUB_WORKSPACE/re/r2w-pilot/verify.json"
+          --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-verify
+          path: ${{ github.workspace }}/re/r2w-pilot/verify.json
+          if-no-files-found: warn
+
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
     # cannot produce. Build it here with /WX and run the same offline checks

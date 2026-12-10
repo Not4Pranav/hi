@@ -95,7 +95,10 @@ two digests under `digests`.
 
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
-run) and the reserve and plan-invariant sweeps. A second `windows-latest` job
+run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
+`verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
+is checked against the JS reference and not only g++ against MSVC; its
+`--summary` max-delta table lands on the run page. A second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
 JSON contract, `survey --diff` and both sweeps against `build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
@@ -122,7 +125,7 @@ sends diagnostics to stderr.
 | --- | --- |
 | `selftest` | Solver and preset-store self-test. |
 | `fixture [--fixture <tracks.bin>] [--manifest <manifest.json>]` | Validate the offline fixture against its manifest. |
-| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. Use the committed `test/fixture/perfect-laps.json` (a reduced copy: the per-track `centreTime`, `time` and `standing` that `verify` reads) or point `--laps` at `../rare2win/sim/perfect-laps.json` when the untracked JS reference is present. |
+| `verify --fixture <tracks.bin> --laps <perfect-laps.json>` | Re-solve every circuit and compare lap times against the JS reference's perfect laps. Use the committed `test/fixture/perfect-laps.json` (a reduced copy: the per-track `centreTime`, `time` and `standing` that `verify` reads) or point `--laps` at `../rare2win/sim/perfect-laps.json` when the untracked JS reference is present. `--summary <file>` appends a markdown max-delta table (flying, standing and centre laps, plus the five worst flying circuits) and the gate to that file; CI passes `$GITHUB_STEP_SUMMARY`. |
 | `survey --fixture <tracks.bin> --out <presets.txt>` | Derive one track preset row per circuit from fixture geometry; `--diff` reports what a write would change and writes nothing. |
 | `presets [--presets <file>] [--fixture <tracks.bin>]` | Show the (track, weather, tyre) preset store and its coverage. |
 | `drive --plan --track <id> [--reserve m] [--presets <file>]` | Resolve the preset and solve the line and speed profile without launching a browser. |

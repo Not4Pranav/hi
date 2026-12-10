@@ -1969,6 +1969,7 @@ struct VerifyArgs {
   std::string fixture;
   std::string laps;
   std::string out;
+  std::string summary;
   int jobs = 0;
   bool json = false;
 };
@@ -2124,6 +2125,50 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
               "corridor: %s\n",
               maxLeak, maxStandLeak, allInside ? "yes" : "NO");
   std::printf("gate: %s\n", gate ? "PASS" : "FAIL");
+
+  if (!args.summary.empty()) {
+    // Markdown for $GITHUB_STEP_SUMMARY: the deltas against the JS reference in
+    // milliseconds, the gate they must pass and the worst circuits, so a port
+    // difference is visible on the run page without opening the log.
+    auto ms = [](double s) {
+      char b[32];
+      std::snprintf(b, sizeof b, "%.2f ms", 1000 * s);
+      return std::string(b);
+    };
+    std::vector<size_t> order;
+    for (size_t i = 0; i < rows.size(); i++)
+      if (rows[i].error.empty()) order.push_back(i);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      return std::fabs(rows[a].cppFly - rows[a].jsFly) > std::fabs(rows[b].cppFly - rows[b].jsFly);
+    });
+    std::ostringstream m;
+    m << "### JS reference parity: verify\n\n";
+    m << "| field | median abs delta | max abs delta | gate |\n";
+    m << "| --- | --- | --- | --- |\n";
+    m << "| flying lap | " << ms(medFly) << " | " << ms(maxFly) << " | med < " << ms(GATE_MEDIAN)
+      << ", max < " << ms(GATE_MAX) << " |\n";
+    m << "| standing lap | " << ms(medStand) << " | " << ms(maxStand)
+      << " | not gated (reference branch is uncapped) |\n";
+    m << "| centre lap | " << ms(medCentre) << " | " << ms(maxCentre) << " | not gated |\n";
+    m << "\nWorst flying deltas:\n\n| circuit | flying | standing | centre |\n| --- | --- | --- | --- |\n";
+    for (size_t k = 0; k < order.size() && k < 5; k++) {
+      const VerifyRow& r = rows[order[k]];
+      m << "| `" << r.id << "` | " << ms(std::fabs(r.cppFly - r.jsFly)) << " | "
+        << ms(std::fabs(r.cppStand - r.jsStand)) << " | " << ms(std::fabs(r.cppCentre - r.jsCentre))
+        << " |\n";
+    }
+    m << "\n" << dFly.size() << " / " << fx.size() << " circuits compared, " << jobs
+      << " jobs, " << ms(secs) << ". Every line inside the corridor: " << (allInside ? "yes" : "NO")
+      << ".\n\n";
+    if (anyError) m << "**At least one circuit could not be compared.**\n\n";
+    m << "**gate: " << (gate ? "PASS" : "FAIL") << "**\n";
+    std::ofstream sf(args.summary, std::ios::app);
+    sf << m.str();
+    if (!sf) {
+      std::cerr << "verify: cannot write " << args.summary << "\n";
+      return 1;
+    }
+  }
 
   if (!args.out.empty()) {
     std::ostringstream o;
@@ -6277,7 +6322,10 @@ int cmdReplay(const ReplayArgs& a, r2w::JsonSink* sink = nullptr) {
 void usage() {
   std::cout << "r2w_pilot — race2win.xyz practice mapper / planner / pilot\n\n"
                "  r2w_pilot selftest\n"
-               "  r2w_pilot verify --fixture <tracks.bin> --laps <perfect-laps.json> [--out report.json] [--jobs N]\n"
+               "  r2w_pilot verify --fixture <tracks.bin> --laps <perfect-laps.json> [--out report.json]\n"
+               "                      [--summary <file.md>] [--jobs N]\n"
+               "                   re-solve every circuit and compare lap times against the JS\n"
+               "                   reference's perfect laps; --summary appends a max-delta table\n"
                "  r2w_pilot survey --fixture <tracks.bin> --out <presets.txt> [--jobs N] [--diff]\n"
                "                      [--json: one machine-readable document on stdout]\n"
                "                   derive one track row per circuit (offline geometry)\n"
@@ -6391,6 +6439,7 @@ int main(int argc, char** argv) {
       if (k == "--fixture") a.fixture = take();
       else if (k == "--laps") a.laps = take();
       else if (k == "--out") a.out = take();
+      else if (k == "--summary") a.summary = take();
       else if (k == "--jobs") intFlag(k, take(), 1, 1024, a.jobs);
       else if (k == "--json") a.json = true;
       else flagFail("unknown option " + k);
