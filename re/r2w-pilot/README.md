@@ -95,12 +95,14 @@ two digests under `digests`.
 
 Gate self-check — proves the `verify` gate fails on drift instead of only
 passing a matching reference. It runs `verify` against the committed reference,
-which must exit 0 and print `gate: PASS`. Then it runs two changed copies: one
-flying lap time moved by 50 ms, which trips the 1 ms max gate, and every flying
+which must exit 0 and print `gate: PASS`. Then it runs three changed copies: one
+flying lap time moved by 50 ms, which trips the 1 ms max gate; every flying
 lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
-case stays under the max gate. Both must exit non-zero and print `gate: FAIL`;
-the second also checks its report, so a median gate that stopped rejecting
-drift fails the script:
+case stays under the max gate; and one circuit removed, so the reference no
+longer covers the fixture. All three must exit non-zero and print `gate: FAIL`.
+The median run also checks its report, and the missing-circuit run must name
+the circuit it could not compare, so a gate that stopped rejecting drift fails
+the script:
 
 ```sh
 ./test/tools/gate-drift.sh
@@ -112,10 +114,11 @@ run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
-`test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms and
-every reference lap time by 0.5 ms, and requires `verify` to exit non-zero with
-`gate: FAIL` for each, so both the max gate and the median gate are proven to
-catch drift. The Windows job runs the same check against
+`test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms, moves
+every reference lap time by 0.5 ms, and removes one circuit. It requires
+`verify` to exit non-zero with `gate: FAIL` for each, so the max gate, the
+median gate and the coverage check are all proven to catch drift. The Windows
+job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A
 second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the

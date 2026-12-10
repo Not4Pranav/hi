@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate self-check: prove the `verify` gate fails on drift, not only that a
-# matching reference passes. It runs verify four times:
+# matching reference passes. It runs verify five times:
 #
 #   1. the committed reference, which must exit 0 and print "gate: PASS";
 #   2. a copy with one flying lap time moved by 50 ms, which must exit non-zero
@@ -8,7 +8,9 @@
 #   3. a copy with every flying lap time moved by 0.5 ms, which must exit
 #      non-zero, print "gate: FAIL", and report a median over the median gate
 #      with a worst case still under the max gate, so this run trips the median
-#      gate and nothing else.
+#      gate and nothing else;
+#   4. a copy with one circuit removed, which must exit non-zero, print
+#      "gate: FAIL", and name the missing circuit as an error.
 #
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
 #
@@ -25,7 +27,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -48,35 +50,47 @@ ok() { echo "ok   $1"; }
 # Match a whole line with the CR stripped: the MSVC exe writes CRLF to a
 # redirected file, and `grep -x` would then see a trailing carriage return.
 has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
+has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
 
-# Two changed references. The first moves one lap by 50 ms: 50 times the 1 ms
-# max gate, so no rounding noise can explain the failure. The second moves
-# every lap by 0.5 ms: over the 0.1 ms median gate, under the 1 ms max gate, so
-# only the median gate can reject it.
-changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" <<'PY'
+# Changed references. The first moves one lap by 50 ms: 50 times the 1 ms max
+# gate, so no rounding noise can explain the failure. The second moves every
+# lap by 0.5 ms: over the 0.1 ms median gate, under the 1 ms max gate, so only
+# the median gate can reject it. The third drops one circuit, so the reference
+# no longer covers the fixture.
+changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" "$tmp/missing.json" <<'PY'
 import json, sys
-src, one_lap, median = sys.argv[1], sys.argv[2], sys.argv[3]
+src, one_lap, median, missing = sys.argv[1:5]
 with open(src, encoding="utf-8") as f:
     data = json.load(f)
 tracks = data["tracks"]
 track = tracks[0]
 old = track["time"]
-changed = dict(data)
-changed["tracks"] = [dict(t) for t in tracks]
-changed["tracks"][0]["time"] = old + 0.05
+
+# One lap moved: copy every row first so the median copy below stays clean.
+rows = [dict(t) for t in tracks]
+rows[0]["time"] = old + 0.05
 with open(one_lap, "w", encoding="utf-8") as f:
-    json.dump(changed, f, indent=1)
+    json.dump({**data, "tracks": rows}, f, indent=1)
+
 for t in tracks:
     t["time"] += 0.0005
 with open(median, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=1)
+
+dropped = tracks[1]["id"]
+data["tracks"] = tracks[2:]
+with open(missing, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=1)
+
 print(f'one {track["id"]} {old:.6f} {old + 0.05:.6f}')
 print(f'median {len(tracks)}')
+print(f'missing {dropped}')
 PY
 ) || { echo "gate-drift: cannot build the changed references" >&2; exit 2; }
 changes=${changes//$'\\r'/}  # Windows Python may print CRLF
 one_desc=$(printf '%s\n' "$changes" | sed -n 's/^one //p')
 median_laps=$(printf '%s\n' "$changes" | sed -n 's/^median //p')
+missing_id=$(printf '%s\n' "$changes" | sed -n 's/^missing //p')
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
@@ -141,6 +155,28 @@ PY
   ok "median gate rejects the drift on its own ($result)"
 else
   fail "median gate" "$result"
+fi
+
+# Missing circuit: the reference no longer covers the fixture, so verify must
+# fail and say which circuit it could not compare.
+rc=0
+"$bin" verify --fixture "$fixture" --laps "$tmp/missing.json" >"$tmp/missing.out" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  ok "circuit $missing_id removed exits non-zero (rc=$rc)"
+else
+  fail "circuit removed" "exited 0; verify accepted a reference with a circuit missing"
+fi
+if has_line "$tmp/missing.out" 'gate: FAIL'; then
+  ok "circuit $missing_id removed prints gate: FAIL"
+else
+  fail "circuit removed" "did not print 'gate: FAIL'"
+  tail -5 "$tmp/missing.out" >&2
+fi
+if has_text "$tmp/missing.out" "^$missing_id .*ERROR: track missing from perfect-laps.json"; then
+  ok "circuit $missing_id removed is reported as a missing track"
+else
+  fail "circuit removed" "did not report '$missing_id' as a missing track"
+  tail -5 "$tmp/missing.out" >&2
 fi
 
 [ "$failed" -eq 0 ]

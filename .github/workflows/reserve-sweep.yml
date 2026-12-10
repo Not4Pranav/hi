@@ -82,9 +82,10 @@ jobs:
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Gate catches a changed lap time
         # Proves the gate is a gate: one reference lap time is moved by 50 ms
-        # (max gate), then every lap by 0.5 ms (median gate), and verify must
-        # exit non-zero with "gate: FAIL" each time. Without this, a gate that
-        # silently passed everything would look like a real match.
+        # (max gate), every lap by 0.5 ms (median gate), and one circuit is
+        # removed; verify must exit non-zero with "gate: FAIL" each time.
+        # Without this, a gate that silently passed everything would look like
+        # a real match.
         run: bash test/tools/gate-drift.sh
       - name: Upload verify report
         if: always()
