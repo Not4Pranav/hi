@@ -237,8 +237,15 @@ Profile solveLap(const Line& line, const Car& car, const Surface& surf, const So
     peakLat = std::max(peakLat, (v[i] * v[i] * std::fabs(kappa[i])) / G_ACC);
     const double yawMax = std::min(omega, g / std::max(v[i], 1e-3)) * std::min(1.0, v[i] / 1.5);
     p.steer[i] = yawMax < 1e-6 ? 0 : clampd((v[i] * kappa[i]) / yawMax, -1, 1);
+    // The pedal is a step, and a node where the solver holds speed has a == 0
+    // exactly: the last bits of this subtraction can then put it either side of
+    // zero on another compiler, which flipped the throttle at one node per
+    // circuit between g++ and MSVC while every speed matched. Treat an
+    // acceleration inside the rounding noise as throttle, so the solved arrays
+    // are identical across builds instead of differing at a boundary.
     const double a = (vm * vm - v[i] * v[i]) / (2 * seg[i]);
-    if (a >= 0) {
+    const double aNoise = 1e-6 * std::max(1.0, (vm * vm + v[i] * v[i]) / (2 * seg[i]));
+    if (a >= -aNoise) {
       p.throttle[i] = 1;
       p.brake[i] = 0;
     } else {
