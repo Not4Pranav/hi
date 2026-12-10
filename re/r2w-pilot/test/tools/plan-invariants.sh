@@ -19,10 +19,12 @@
 # the fixture holds.
 #
 # With --json, a single machine-readable document is written to stdout (progress
-# and diagnostics go to stderr), and each result row carries the worst-node
-# numbers under `audit` so test/tools/plan-parity.sh can compare two runs (the
-# Linux g++ build and the MSVC binary that ships). The exit code is 0 on a full
-# pass, 1 on any failure, 2 on a usage or setup error.
+# and diagnostics go to stderr). Each result row carries the worst-node numbers
+# under `audit` and the solved per-node arrays (speed, line offset, steer,
+# throttle) plus their digest under `nodes`, so test/tools/plan-parity.sh can
+# compare two runs (the Linux g++ build and the MSVC binary that ships) node by
+# node. The exit code is 0 on a full pass, 1 on any failure, 2 on a usage or
+# setup error.
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -188,33 +190,59 @@ if boost_nodes == 0 and (boost_seconds > 0 or boost_uses > 0):
 if boost_nodes > 0 and (boost_seconds <= 0 or boost_uses < 1):
     fail("%d boost node(s) with no timed use" % boost_nodes)
 
+# The per-node plan: the arrays plan-parity compares node by node, and a
+# digest of the same values. A row that reaches here carries the whole solved
+# plan, so the report itself is the evidence for the comparison.
+pn = d.get("nodes")
+if not isinstance(pn, dict):
+    fail("no per-node plan block in the document")
+if pn.get("n") != audit["nodes"]:
+    fail("nodes.n %r does not match audit.nodes %r" % (pn.get("n"), audit["nodes"]))
+digest = pn.get("digest")
+if (not isinstance(digest, str) or len(digest) != 16
+        or any(c not in "0123456789abcdef" for c in digest)):
+    fail("nodes.digest %r is not a 16-digit hex string" % (digest,))
+for key in ("v", "offset", "steer", "throttle"):
+    arr = pn.get(key)
+    if not isinstance(arr, list) or len(arr) != audit["nodes"]:
+        fail("nodes.%s is not a %d-entry array" % (key, audit["nodes"]))
+    for x in arr:
+        if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
+            fail("nodes.%s has a value that is not finite" % key)
+
 # The third tab field is the machine-readable part: the numbers plan-parity
 # compares between the Linux and Windows sweeps. The standing lap time is the
 # drift-sensitive one: the grip fractions often sit exactly at a cap, so a slow
-# solver difference can leave them equal and still change the plan.
+# solver difference can leave them equal and still change the plan. The fourth
+# field is the per-node plan itself, in the same order.
 print("ok\tgrip worst node %.4f/%.2f (lap max %.4f/%.2f), speed %.4f of cap, "
-      "braking %.4f of limit, boost %d node(s), lap %.4f s\t%s"
+      "braking %.4f of limit, boost %d node(s), lap %.4f s\t%s\t%s"
       % (node_util, node_cap, max_util, util_cap, speed, brake, boost_nodes,
          plan["stand"],
          json.dumps({"worstNode": audit.get("worstNode"), "worstNodeUtil": node_util,
                      "worstNodeCap": node_cap, "maxUtilFrac": util_frac,
                      "lapTime": float(plan["stand"])},
+                    sort_keys=True, separators=(",", ":")),
+         json.dumps({"n": pn["n"], "digest": digest, "v": pn["v"],
+                     "offset": pn["offset"], "steer": pn["steer"],
+                     "throttle": pn["throttle"]},
                     sort_keys=True, separators=(",", ":"))))
 PY
 ) || verdict="fail	checker failed"
 
   tab=$'\t'
-  IFS=$tab read -r status detail numbers <<<"$verdict" || true
+  nodes=
+  IFS=$tab read -r status detail numbers nodes <<<"$verdict" || true
   if [ -z "$status" ]; then status=fail; detail='checker produced no verdict'; fi
 
   if [ "$status" = ok ]; then
     printf 'ok   %-24s %s\n' "$id" "$detail" >&3
-    printf '{"track":%s,"ok":true,"problems":null,"audit":%s}\n' \
-      "$(json_str "$id")" "${numbers:-null}" >> "$results_file"
+    printf '{"track":%s,"ok":true,"problems":null,"audit":%s,"nodes":%s}\n' \
+      "$(json_str "$id")" "${numbers:-null}" "${nodes:-null}" >> "$results_file"
   else
     failed=$((failed + 1))
     printf 'FAIL %s: %s\n' "$id" "$detail" >&3
-    printf '{"track":%s,"ok":false,"problems":%s,"audit":null}\n' \
+    printf '{"track":%s,"ok":false,"problems":%s,"audit":null,"nodes":null}\n' \
       "$(json_str "$id")" "$(json_str "$detail")" >> "$results_file"
   fi
 done

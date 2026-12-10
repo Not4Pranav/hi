@@ -66,11 +66,13 @@ fraction:
 
 Each `--json` result row carries the audit's worst-node numbers
 (`worstNode`, `worstNodeUtil`, `worstNodeCap`, `maxUtilFrac`) and the standing
-lap time (`lapTime`). Because the Windows job runs the same sweep against the
-MSVC binary that ships, CI compares the two reports:
+lap time (`lapTime`). It also carries the solved per-node arrays under `nodes`
+(`v` speed, `offset` line offset, `steer`, `throttle`) and a `digest` of the
+same values rounded to 1e-6. Because the Windows job runs the same sweep against
+the MSVC binary that ships, CI compares the two reports:
 
 ```sh
-./test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> [--tol 1e-4] [--lap-tol 1e-3] [--summary <file.md>]
+./test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> [--tol 1e-4] [--lap-tol 1e-3] [--node-tol 1e-5] [--summary <file.md>]
 ```
 
 This fails when a circuit's worst-node utilisation, that node's cap or the lap's
@@ -79,11 +81,17 @@ its standing lap time by more than `--lap-tol` seconds (default 1e-3), so a
 compiler or optimiser difference that changes the solved plan is a red run rather
 than an assumption. The lap time matters because the grip fractions often sit
 exactly at a cap, so a slow solver difference can leave them equal and still
-change the plan. A different worst-node index with the same numbers is allowed
-and counted, since many nodes share a cap. `--summary <file>` appends the
-max-delta table and the tie count to that file as markdown; CI passes
+change the plan. Every node of the speed, line-offset, steer and throttle arrays
+must also agree within `--node-tol` (absolute, default 1e-5), so a difference in
+the middle of the lap cannot hide behind matching lap totals. A different
+worst-node index with the same numbers is allowed and counted, since many nodes
+share a cap. A plan digest that differs while every node is inside the tolerance
+is a rounding tie and is reported as a note, not a failure.
+`--summary <file>` appends the max-delta table for every field, the tie count
+and any digest mismatch to that file as markdown; CI passes
 `$GITHUB_STEP_SUMMARY`, so drift inside the tolerance is visible on the run
-page without opening the log.
+page without opening the log. The `--json` output also carries each circuit's
+two digests under `digests`.
 
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
@@ -94,8 +102,9 @@ configures and builds the CMake project too so its MSVC flags are compiled
 rather than only reviewed, and uploads the exe as the `r2w-pilot-windows-x64`
 artifact plus its invariant report as `plan-invariants-windows`. A third job,
 `plan-parity`, fetches the Linux and Windows invariant reports and fails when
-their worst-node numbers differ by more than 1e-4 or their lap times by more
-than 1e-3 s, so the shipped binary is audited and compiler drift cannot hide. A fourth `ubuntu-latest` job runs
+their worst-node numbers differ by more than 1e-4, their lap times by more than
+1e-3 s or any plan node by more than 1e-5, so the shipped binary is audited and
+compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/tools/stub-smoke.sh`: `cdp-selftest`, `map` and a short `drive` against
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
 compiled and exercised. These need

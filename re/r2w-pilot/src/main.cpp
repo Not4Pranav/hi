@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -4363,6 +4364,36 @@ grip_ready:
 
 // --------------------------------------------------------------- drive
 
+// FNV-1a over the quantised node arrays: an identity for the solved plan that
+// does not depend on the machine. The values are rounded to 1e-6 (the printed
+// precision), so two builds that solve the same plan to that precision hash the
+// same way. A digest mismatch while every node delta is inside the tolerance is
+// a rounding tie, and plan-parity reports it as a note, not a failure.
+std::string planDigest(const std::vector<double>& v, const std::vector<double>& offset,
+                       const std::vector<double>& steer, const std::vector<double>& throttle) {
+  uint64_t h = 1469598103934665603ULL;
+  const auto mix = [&h](uint64_t x) {
+    for (int b = 0; b < 8; b++) {
+      h ^= (x >> (8 * b)) & 0xffu;
+      h *= 1099511628211ULL;
+    }
+  };
+  const auto field = [&mix](const std::vector<double>& a) {
+    mix(a.size());
+    for (const double x : a) {
+      const int64_t q = std::isfinite(x) ? static_cast<int64_t>(std::llround(x * 1e6)) : INT64_MAX;
+      mix(static_cast<uint64_t>(q));
+    }
+  };
+  field(v);
+  field(offset);
+  field(steer);
+  field(throttle);
+  char buf[17];
+  std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+  return buf;
+}
+
 // `drive --plan`: the offline half of a drive. Resolve the preset from the
 // store, check that its fixture provenance still describes the fixture, solve
 // the plan on that fixture's geometry and print the row a clean lap would
@@ -4475,6 +4506,19 @@ int drivePlan(const BrowserArgs& a, r2w::JsonSink* sink) {
 
   const bool ok = solved && geo.why.empty() && preset.witnessNote.empty();
   if (sink) {
+    // The per-node plan as plain arrays: plan-invariants carries these into its
+    // report so plan-parity can compare them node by node. `null` keeps the
+    // document valid when the solve produced a non-finite node, which the
+    // invariant sweep then fails on.
+    const auto numArray = [](const std::vector<double>& xs) {
+      std::string s = "[";
+      for (size_t i = 0; i < xs.size(); i++) {
+        if (i) s += ',';
+        s += std::isfinite(xs[i]) ? fmt("%.6f", xs[i]) : "null";
+      }
+      s += ']';
+      return s;
+    };
     std::ostringstream o;
     o << "{\"command\":\"drive\",\"plan\":true,\"fixture\":" << r2w::jsonQuote(fxPath)
       << ",\"file\":" << r2w::jsonQuote(source) << ",\"track\":" << r2w::jsonQuote(f->track.id)
@@ -4521,7 +4565,13 @@ int drivePlan(const BrowserArgs& a, r2w::JsonSink* sink) {
         << ",\"maxOffsetFrac\":" << fmt("%.6f", audit.maxOffsetFrac)
         << ",\"boostNodes\":" << audit.boostNodes
         << ",\"boostSeconds\":" << fmt("%.6f", audit.boostSeconds)
-        << ",\"boostUses\":" << audit.boostUses << "}";
+        << ",\"boostUses\":" << audit.boostUses << "}"
+        << ",\"nodes\":{\"n\":" << plan.line.n
+        << ",\"digest\":"
+        << r2w::jsonQuote(planDigest(plan.fly.v, plan.lineOff, plan.fly.steer, plan.fly.throttle))
+        << ",\"v\":" << numArray(plan.fly.v) << ",\"offset\":" << numArray(plan.lineOff)
+        << ",\"steer\":" << numArray(plan.fly.steer)
+        << ",\"throttle\":" << numArray(plan.fly.throttle) << "}";
     } else
       o << ",\"plan\":null,\"error\":" << r2w::jsonQuote(why);
     o << ",\"ok\":" << (ok ? "true" : "false") << "}";

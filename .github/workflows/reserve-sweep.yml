@@ -150,18 +150,21 @@ jobs:
         with:
           name: plan-invariants-windows
           path: re/r2w-pilot/windows-report
-      - name: Compare worst-node numbers and lap times (Linux vs MSVC)
+      - name: Compare worst-node numbers, lap times and plans (Linux vs MSVC)
         # 1e-4 of a grip fraction: tight enough that a node moving from 0.85 to
         # 0.90 fails, loose enough that libm and optimiser noise does not. The
         # grip fractions often sit exactly at a cap, so the standing lap time is
         # compared too, to 1e-3 s: it moves when a slow solver difference does
-        # not show in the fractions. The step prints the largest delta per
-        # field, so real drift is visible even when it is inside the tolerance,
-        # and writes the same table to the job summary.
+        # not show in the fractions. The solved arrays are compared node by node
+        # to 1e-5, so a mid-lap difference cannot hide behind equal totals. The
+        # step prints the largest delta per field, so real drift is visible even
+        # when it is inside the tolerance, and writes the same table plus any
+        # plan-digest mismatch to the job summary.
         run: >-
           bash test/tools/plan-parity.sh
           --linux linux-report/plan-invariants.json
           --windows windows-report/plan-invariants.json --tol 1e-4 --lap-tol 1e-3
+          --node-tol 1e-5
           --summary "$GITHUB_STEP_SUMMARY"
 
   browser-stub:

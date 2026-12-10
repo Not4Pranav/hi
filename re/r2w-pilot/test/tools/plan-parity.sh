@@ -7,20 +7,28 @@
 # invariant sweep says nothing about what users actually run.
 #
 #   test/tools/plan-parity.sh --linux <linux.json> --windows <windows.json> \
-#                             [--tol 1e-4] [--lap-tol 1e-3] [--json] \
-#                             [--summary <file.md>]
+#                             [--tol 1e-4] [--lap-tol 1e-3] [--node-tol 1e-5] \
+#                             [--json] [--summary <file.md>]
 #
-# --summary writes the max-delta table and the node-index tie count to that
-# file as markdown, appending to it. In CI pass $GITHUB_STEP_SUMMARY, so drift
-# inside the tolerance is visible on the run page without opening the log.
+# --summary appends the max-delta table, the node-index tie count and any plan
+# digest that differs to that file as markdown. In CI pass $GITHUB_STEP_SUMMARY,
+# so drift inside the tolerance is visible on the run page without the log.
 #
 # Both inputs are `plan-invariants.sh --json` reports. Each circuit's worst-node
 # utilisation, that node's cap and the lap-wide utilisation fraction must agree
 # within --tol (absolute), and its standing lap time within --lap-tol seconds.
 # The grip fractions often sit exactly at a cap, so the lap time is the value
-# that shows a slow solver difference those fractions cannot. A circuit that
-# names a different node with the same numbers is allowed and counted: the
-# fixture has many nodes at the same cap.
+# that shows a slow solver difference those fractions cannot.
+#
+# The solved plan is also compared node by node: speed, line offset, steer and
+# throttle must agree within --node-tol (absolute) at every node, so a
+# difference in the middle of the lap cannot hide behind matching lap totals.
+# Each circuit also carries a plan digest (a hash of the same arrays rounded to
+# 1e-6); a digest that differs while every node is inside the tolerance is
+# reported as a rounding tie, not a failure.
+#
+# A circuit that names a different node with the same numbers is allowed and
+# counted: the fixture has many nodes at the same cap.
 #
 # Exit 0 when the two reports agree on every circuit, 1 on any difference or a
 # sweep that did not pass, 2 on a usage or setup error.
@@ -30,6 +38,7 @@ linux=
 windows=
 tol=1e-4
 lap_tol=1e-3
+node_tol=1e-5
 json=0
 summary=
 
@@ -39,9 +48,10 @@ while [ $# -gt 0 ]; do
     --windows) windows=$2; shift 2 ;;
     --tol) tol=$2; shift 2 ;;
     --lap-tol) lap_tol=$2; shift 2 ;;
+    --node-tol) node_tol=$2; shift 2 ;;
     --json) json=1; shift ;;
     --summary) summary=$2; shift 2 ;;
-    -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "plan-parity: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -52,14 +62,14 @@ done
 python=$(command -v python3 || command -v python || true)
 [ -n "$python" ] || { echo "plan-parity: no python3 or python on PATH" >&2; exit 2; }
 
-exec "$python" - "$linux" "$windows" "$tol" "$lap_tol" "$json" "$summary" <<'PY'
+exec "$python" - "$linux" "$windows" "$tol" "$lap_tol" "$node_tol" "$json" "$summary" <<'PY'
 import json
 import math
 import sys
 
-linux_path, win_path, tol_arg, lap_tol_arg, json_mode, summary_path = (
-    sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] == "1",
-    sys.argv[6])
+(linux_path, win_path, tol_arg, lap_tol_arg, node_tol_arg, json_mode, summary_path) = (
+    sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6] == "1",
+    sys.argv[7])
 
 
 def report_error(msg):
@@ -79,8 +89,13 @@ def tolerance(arg, name):
     return value
 
 
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 tol = tolerance(tol_arg, "--tol")
 lap_tol = tolerance(lap_tol_arg, "--lap-tol")
+node_tol = tolerance(node_tol_arg, "--node-tol")
 
 
 def load(path, label):
@@ -110,9 +125,16 @@ windows_doc, windows_rows = load(win_path, "windows")
 # seconds and needs its own, larger tolerance.
 CHECKS = (("worstNodeUtil", tol, ""), ("worstNodeCap", tol, ""),
           ("maxUtilFrac", tol, ""), ("lapTime", lap_tol, " s"))
+# Per-node arrays under the row's `nodes` block, compared index by index.
+NODE_CHECKS = (("v", " m/s"), ("offset", " m"), ("steer", ""), ("throttle", ""))
 failures = []
 max_delta = {field: (0.0, "") for field, _, _ in CHECKS}
+for field, _ in NODE_CHECKS:
+    max_delta[field] = (0.0, "")
 node_ties = 0
+node_count = 0
+digests = {}
+digest_mismatch = []
 
 
 def fail(msg):
@@ -125,7 +147,7 @@ def number(row, field, label):
         fail("%s: %s has no audit block" % (label, row["track"]))
         return None
     v = audit.get(field)
-    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+    if not is_number(v):
         fail("%s: %s has no finite %s" % (label, row["track"], field))
         return None
     return float(v)
@@ -170,6 +192,63 @@ for track in sorted(set(linux_rows) | set(windows_rows)):
             bad = True
             fail("%s: %s linux %.6f%s vs windows %.6f%s (|delta| %.6f > tol %.6f)"
                  % (track, field, a, unit, b, unit, delta, field_tol))
+
+    # Node by node: the arrays the invariant sweep carried out of each solve.
+    ln = left.get("nodes")
+    rn = right.get("nodes")
+    if not isinstance(ln, dict) or not isinstance(rn, dict):
+        fail("%s: a report has no per-node plan" % track)
+        bad = True
+        continue
+    count = ln.get("n")
+    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+        fail("%s: linux nodes.n %r is not a node count" % (track, count))
+        bad = True
+        continue
+    if rn.get("n") != count:
+        fail("%s: node counts differ (linux %r, windows %r)" % (track, count, rn.get("n")))
+        bad = True
+        continue
+    node_count += 1
+    for field, unit in NODE_CHECKS:
+        a = ln.get(field)
+        b = rn.get(field)
+        if (not isinstance(a, list) or not isinstance(b, list)
+                or len(a) != count or len(b) != count):
+            fail("%s: nodes.%s is not a %d-entry array in both reports"
+                 % (track, field, count))
+            bad = True
+            continue
+        field_max = 0.0
+        for i in range(count):
+            x, y = a[i], b[i]
+            if not is_number(x) or not is_number(y):
+                fail("%s: nodes.%s[%d] is not a finite number" % (track, field, i))
+                bad = True
+                break
+            delta = abs(x - y)
+            if delta > field_max:
+                field_max = delta
+            if delta > node_tol:
+                fail("%s: nodes.%s[%d] linux %.6f%s vs windows %.6f%s "
+                     "(|delta| %.6f > tol %.6f)"
+                     % (track, field, i, x, unit, y, unit, delta, node_tol))
+                bad = True
+                break
+        if field_max > max_delta[field][0]:
+            max_delta[field] = (field_max, track)
+
+    # The digest is an identity, not a gate: a value on a 1e-6 rounding boundary
+    # can change the hash while staying inside --node-tol.
+    ld = ln.get("digest")
+    wd = rn.get("digest")
+    if isinstance(ld, str) and isinstance(wd, str):
+        digests[track] = {"linux": ld, "windows": wd}
+        if ld != wd:
+            digest_mismatch.append(track)
+    else:
+        fail("%s: a per-node plan has no digest" % track)
+        bad = True
     if bad:
         continue
 
@@ -181,8 +260,12 @@ outcome = {
     "circuits": len(set(linux_rows) | set(windows_rows)),
     "tolerance": tol,
     "lapTolerance": lap_tol,
-    "maxDelta": {field: max_delta[field][0] for field, _, _ in CHECKS},
+    "nodeTolerance": node_tol,
+    "maxDelta": {field: max_delta[field][0] for field in max_delta},
     "nodeIndexTies": node_ties,
+    "nodeCount": node_count,
+    "digests": digests,
+    "digestMismatches": digest_mismatch,
     "failures": failures,
 }
 
@@ -197,17 +280,27 @@ def write_summary():
         delta, track = max_delta[field]
         lines.append("| `%s` | %.6f%s | %g%s | %s |"
                      % (field, delta, unit, field_tol, unit, track or "-"))
+    for field, unit in NODE_CHECKS:
+        delta, track = max_delta[field]
+        lines.append("| `nodes.%s` | %.6f%s | %g%s | %s |"
+                     % (field, delta, unit, node_tol, unit, track or "-"))
     lines.append("")
     if failures:
         lines.append("**FAIL**: %d problem(s) across %d circuits"
                      % (len(failures), outcome["circuits"]))
         lines.extend("- " + msg for msg in failures)
     else:
-        lines.append("%d circuits agree within %g (lap within %g s)."
-                     % (outcome["circuits"], tol, lap_tol))
+        lines.append("%d circuits agree within %g (lap within %g s, every node "
+                     "within %g)." % (outcome["circuits"], tol, lap_tol, node_tol))
     lines.append("")
     lines.append("%d circuit(s) name a different worst node with the same numbers."
                  % node_ties)
+    if digest_mismatch:
+        lines.append("%d circuit(s) have a different plan digest with every node "
+                     "inside %g: %s" % (len(digest_mismatch), node_tol,
+                                        ", ".join(digest_mismatch)))
+    elif digests:
+        lines.append("%d circuit(s) have an identical plan digest." % len(digests))
     try:
         with open(summary_path, "a") as f:
             f.write("\n".join(lines) + "\n")
@@ -223,8 +316,16 @@ else:
         where = " at " + track if track else ""
         print("ok   %-14s max |delta| %.6f%s (tol %.6g)%s"
               % (field, delta, unit, field_tol, where))
+    for field, unit in NODE_CHECKS:
+        delta, track = max_delta[field]
+        where = " at " + track if track else ""
+        print("ok   %-14s max |delta| %.6f%s (tol %.6g)%s"
+              % ("nodes." + field, delta, unit, node_tol, where))
     if node_ties:
         print("note %d circuit(s) name a different worst node with the same numbers" % node_ties)
+    if digest_mismatch:
+        print("note %d circuit(s) have a different plan digest with every node inside %g: %s"
+              % (len(digest_mismatch), node_tol, ", ".join(digest_mismatch)))
 
 if summary_path:
     write_summary()
@@ -232,11 +333,11 @@ if summary_path:
 if failures:
     for msg in failures:
         print("FAIL " + msg, file=sys.stderr)
-    print("plan-parity: %d problem(s) across %d circuits (tolerance %g, lap %g s)"
-          % (len(failures), outcome["circuits"], tol, lap_tol), file=sys.stderr)
+    print("plan-parity: %d problem(s) across %d circuits (tolerance %g, lap %g s, node %g)"
+          % (len(failures), outcome["circuits"], tol, lap_tol, node_tol), file=sys.stderr)
     raise SystemExit(1)
 
 if not json_mode:
-    print("plan-parity: %d circuits agree within %g (lap within %g s)"
-          % (outcome["circuits"], tol, lap_tol))
+    print("plan-parity: %d circuits agree within %g (lap within %g s, every node within %g)"
+          % (outcome["circuits"], tol, lap_tol, node_tol))
 PY
