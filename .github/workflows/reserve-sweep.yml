@@ -81,9 +81,10 @@ jobs:
           --out "$GITHUB_WORKSPACE/re/r2w-pilot/verify.json"
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Gate catches a changed lap time
-        # Proves the gate is a gate: one reference lap time is moved by 50 ms,
-        # and verify must exit non-zero and print "gate: FAIL". Without this, a
-        # gate that silently passed everything would look like a real match.
+        # Proves the gate is a gate: one reference lap time is moved by 50 ms
+        # (max gate), then every lap by 0.5 ms (median gate), and verify must
+        # exit non-zero with "gate: FAIL" each time. Without this, a gate that
+        # silently passed everything would look like a real match.
         run: bash test/tools/gate-drift.sh
       - name: Upload verify report
         if: always()
@@ -146,7 +147,8 @@ jobs:
           cat verify-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Gate catches a changed lap time (MSVC exe)
         # The Linux job proves the gate rejects a changed lap. Run the same
-        # check on the exe that ships, so the MSVC build's gate is proven too.
+        # check on the exe that ships, so the MSVC build's gate is proven too,
+        # for both the max gate and the median gate.
         run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json

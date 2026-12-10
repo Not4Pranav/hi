@@ -94,10 +94,13 @@ page without opening the log. The `--json` output also carries each circuit's
 two digests under `digests`.
 
 Gate self-check — proves the `verify` gate fails on drift instead of only
-passing a matching reference. It runs `verify` once against the committed
-reference, which must exit 0 and print `gate: PASS`, then again against a copy
-with one circuit's flying lap time moved by 50 ms, which must exit non-zero and
-print `gate: FAIL`:
+passing a matching reference. It runs `verify` against the committed reference,
+which must exit 0 and print `gate: PASS`. Then it runs two changed copies: one
+flying lap time moved by 50 ms, which trips the 1 ms max gate, and every flying
+lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
+case stays under the max gate. Both must exit non-zero and print `gate: FAIL`;
+the second also checks its report, so a median gate that stopped rejecting
+drift fails the script:
 
 ```sh
 ./test/tools/gate-drift.sh
@@ -110,7 +113,8 @@ run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
 `test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms and
-requires `verify` to exit non-zero with `gate: FAIL`, so the gate is proven to
+every reference lap time by 0.5 ms, and requires `verify` to exit non-zero with
+`gate: FAIL` for each, so both the max gate and the median gate are proven to
 catch drift. The Windows job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A
 second `windows-latest` job
