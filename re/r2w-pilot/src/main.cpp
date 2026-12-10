@@ -140,8 +140,13 @@ BrowserArgs parseBrowserArgs(int argc, char** argv, unsigned caps);
 // the corners the line needs rotation. At the cap, the plan's own backward brake
 // pass prepares the entry instead. Carried to the page as plan.util.
 constexpr double LATERAL_UTIL = 0.85;  // measured starting point, see kTrackPresets
-constexpr double GATE_MEDIAN = 0.020;  // seconds
-constexpr double GATE_MAX = 0.150;     // seconds
+// The port now reproduces the JS reference to floating-point rounding: on the
+// committed 58-circuit fixture the worst flying delta is about 3e-13 s. The
+// gate only has to absorb rounding noise, so it is tight enough that a real
+// change in the solver fails on the first run. A lap delta of 0.1 ms over a
+// ~30 s lap is still a 3e-6 relative difference.
+constexpr double GATE_MEDIAN = 0.0001;  // seconds (0.1 ms)
+constexpr double GATE_MAX = 0.001;      // seconds (1 ms)
 
 // ---------------------------------------------------------------- presets
 // What the follower runs at on one (track, weather, tyre) combination: the
@@ -2116,8 +2121,8 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   const double secs = std::chrono::duration<double>(t1 - t0).count();
 
   std::printf("\ntracks compared: %zu / %zu, jobs %d, %.2f s\n", dFly.size(), fx.size(), jobs, secs);
-  std::printf("flying  : median |d| %.4f s, max %.4f s   (gate med < %.3f, max < %.3f)\n", medFly, maxFly,
-              GATE_MEDIAN, GATE_MAX);
+  std::printf("flying  : median |d| %.4f s, max %.4f s   (gate med < %.2f ms, max < %.2f ms)\n", medFly,
+              maxFly, 1000 * GATE_MEDIAN, 1000 * GATE_MAX);
   std::printf("standing: median |d| %.4f s, max %.4f s   (reference branch is uncapped)\n", medStand,
               maxStand);
   std::printf("centre  : median |d| %.4f s, max %.4f s\n", medCentre, maxCentre);
