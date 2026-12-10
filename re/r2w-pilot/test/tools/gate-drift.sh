@@ -10,7 +10,9 @@
 #      with a worst case still under the max gate, so this run trips the median
 #      gate and nothing else;
 #   4. a copy with one circuit removed, which must exit non-zero, print
-#      "gate: FAIL", and name the missing circuit as an error.
+#      "gate: FAIL", and name the missing circuit as an error;
+#   5. a copy with one circuit that the fixture does not have, which must exit
+#      non-zero, print "gate: FAIL", and name it as not in the fixture.
 #
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
 #
@@ -27,7 +29,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -56,41 +58,48 @@ has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
 # gate, so no rounding noise can explain the failure. The second moves every
 # lap by 0.5 ms: over the 0.1 ms median gate, under the 1 ms max gate, so only
 # the median gate can reject it. The third drops one circuit, so the reference
-# no longer covers the fixture.
-changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" "$tmp/missing.json" <<'PY'
+# no longer covers the fixture. The fourth adds a circuit the fixture does not
+# have, so the reference covers more than the fixture.
+changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" "$tmp/missing.json" \
+  "$tmp/extra.json" <<'PY'
 import json, sys
-src, one_lap, median, missing = sys.argv[1:5]
+src, one_lap, median, missing, extra = sys.argv[1:6]
 with open(src, encoding="utf-8") as f:
     data = json.load(f)
-tracks = data["tracks"]
-track = tracks[0]
+rows = [dict(t) for t in data["tracks"]]
+ids = {t["id"] for t in rows}
+track = rows[0]
 old = track["time"]
 
-# One lap moved: copy every row first so the median copy below stays clean.
-rows = [dict(t) for t in tracks]
-rows[0]["time"] = old + 0.05
-with open(one_lap, "w", encoding="utf-8") as f:
-    json.dump({**data, "tracks": rows}, f, indent=1)
+def dump(path, tracks):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({**data, "tracks": tracks}, f, indent=1)
 
-for t in tracks:
-    t["time"] += 0.0005
-with open(median, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=1)
+one = [dict(t) for t in rows]
+one[0]["time"] = old + 0.05
+dump(one_lap, one)
 
-dropped = tracks[1]["id"]
-data["tracks"] = tracks[2:]
-with open(missing, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=1)
+dump(median, [{**t, "time": t["time"] + 0.0005} for t in rows])
+
+dropped = rows[1]["id"]
+dump(missing, rows[2:])
+
+ghost = "gate-drift-extra"
+while ghost in ids:
+    ghost += "-x"
+dump(extra, rows + [{**rows[0], "id": ghost}])
 
 print(f'one {track["id"]} {old:.6f} {old + 0.05:.6f}')
-print(f'median {len(tracks)}')
+print(f'median {len(rows)}')
 print(f'missing {dropped}')
+print(f'extra {ghost}')
 PY
 ) || { echo "gate-drift: cannot build the changed references" >&2; exit 2; }
 changes=${changes//$'\\r'/}  # Windows Python may print CRLF
 one_desc=$(printf '%s\n' "$changes" | sed -n 's/^one //p')
 median_laps=$(printf '%s\n' "$changes" | sed -n 's/^median //p')
 missing_id=$(printf '%s\n' "$changes" | sed -n 's/^missing //p')
+extra_id=$(printf '%s\n' "$changes" | sed -n 's/^extra //p')
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
@@ -177,6 +186,28 @@ if has_text "$tmp/missing.out" "^$missing_id .*ERROR: track missing from perfect
 else
   fail "circuit removed" "did not report '$missing_id' as a missing track"
   tail -5 "$tmp/missing.out" >&2
+fi
+
+# Extra circuit: the reference names a circuit the fixture does not have, so
+# verify must fail and say that the circuit is not in the fixture.
+rc=0
+"$bin" verify --fixture "$fixture" --laps "$tmp/extra.json" >"$tmp/extra.out" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  ok "extra circuit $extra_id exits non-zero (rc=$rc)"
+else
+  fail "extra circuit" "exited 0; verify accepted a circuit the fixture does not have"
+fi
+if has_line "$tmp/extra.out" 'gate: FAIL'; then
+  ok "extra circuit $extra_id prints gate: FAIL"
+else
+  fail "extra circuit" "did not print 'gate: FAIL'"
+  tail -5 "$tmp/extra.out" >&2
+fi
+if has_text "$tmp/extra.out" "reference circuit $extra_id is not in the fixture"; then
+  ok "extra circuit $extra_id is reported as not in the fixture"
+else
+  fail "extra circuit" "did not report '$extra_id' as not in the fixture"
+  tail -5 "$tmp/extra.out" >&2
 fi
 
 [ "$failed" -eq 0 ]

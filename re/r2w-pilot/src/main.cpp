@@ -2008,6 +2008,10 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     const r2w::Json* id = row.get("id");
     if (id && id->type == r2w::Json::STR) expected[id->string] = &row;
   }
+  // A reference circuit the fixture does not have is drift too: no fixture row
+  // compares it, so an extra or stale circuit would otherwise pass silently.
+  std::map<std::string, const r2w::Json*> unmatched = expected;
+  for (const auto& f : fx) unmatched.erase(f.track.id);
 
   std::vector<VerifyRow> rows(fx.size());
   std::atomic<int> next{0};
@@ -2093,6 +2097,10 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     maxLeak = std::max(maxLeak, r.maxVK);
     maxStandLeak = std::max(maxStandLeak, r.standVK);
     allInside = allInside && r.inside;
+  }
+  for (const auto& kv : unmatched) {
+    anyError = true;
+    std::cerr << "verify: reference circuit " << kv.first << " is not in the fixture\n";
   }
 
   std::printf("track                    nodes  fly_cpp    fly_js     d_ms   stand_d_ms  centre_d_ms\n");
