@@ -111,7 +111,9 @@ is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
 `test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms and
 requires `verify` to exit non-zero with `gate: FAIL`, so the gate is proven to
-catch drift. A second `windows-latest` job
+catch drift. The Windows job runs the same check against
+`build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A
+second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
 JSON contract, `survey --diff`, `verify` against the same perfect laps with the
 same gate and job summary, and both sweeps against `build\r2w_pilot.exe`,

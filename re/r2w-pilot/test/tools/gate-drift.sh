@@ -41,6 +41,9 @@ trap 'rm -rf "$tmp"' EXIT
 failed=0
 fail() { echo "FAIL $1: $2" >&2; failed=$((failed + 1)); }
 ok() { echo "ok   $1"; }
+# Match a whole line with the CR stripped: the MSVC exe writes CRLF to a
+# redirected file, and `grep -x` would then see a trailing carriage return.
+has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
 
 # One changed lap: 50 times the 1 ms worst-case gate, so no rounding noise can
 # explain the failure.
@@ -57,11 +60,12 @@ with open(dst, "w", encoding="utf-8") as f:
 print(f'{track["id"]} {old:.6f} {track["time"]:.6f}')
 PY
 ) || { echo "gate-drift: cannot build the changed reference" >&2; exit 2; }
+drift=${drift//$'\r'/}  # Windows Python may print CRLF
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
 if "$bin" verify --fixture "$fixture" --laps "$laps" >"$tmp/matched.out" 2>&1; then
-  if grep -qx 'gate: PASS' "$tmp/matched.out"; then
+  if has_line "$tmp/matched.out" 'gate: PASS'; then
     ok "unchanged reference exits 0 and prints gate: PASS"
   else
     fail "unchanged reference" "exited 0 without printing 'gate: PASS'"
@@ -78,7 +82,7 @@ if [ "$rc" -ne 0 ]; then
 else
   fail "changed lap time" "exited 0; the gate did not catch the drift"
 fi
-if grep -qx 'gate: FAIL' "$tmp/drifted.out"; then
+if has_line "$tmp/drifted.out" 'gate: FAIL'; then
   ok "changed lap time prints gate: FAIL"
 else
   fail "changed lap time" "did not print 'gate: FAIL'"

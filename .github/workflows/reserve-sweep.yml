@@ -144,6 +144,10 @@ jobs:
           ./build/r2w_pilot.exe verify --fixture test/fixture/tracks.bin
           --laps test/fixture/perfect-laps.json --summary verify-summary.md &&
           cat verify-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Gate catches a changed lap time (MSVC exe)
+        # The Linux job proves the gate rejects a changed lap. Run the same
+        # check on the exe that ships, so the MSVC build's gate is proven too.
+        run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
       - name: Plan invariant sweep (JSON)
