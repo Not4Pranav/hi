@@ -128,6 +128,17 @@ jobs:
         run: >-
           ./build/r2w_pilot.exe survey --fixture test/fixture/tracks.bin
           --out presets/presets.txt --diff
+      - name: Verify against the JS reference perfect laps
+        # The Linux job gates a g++ build. This gates the exe that ships, with
+        # the same committed reference and the same 0.1 ms / 1 ms flying gate,
+        # so an MSVC-only solver difference fails here too. The summary is
+        # written to a relative file and copied into the job summary: a
+        # Windows-style $GITHUB_STEP_SUMMARY does not survive as a native
+        # argument in Git Bash.
+        run: >-
+          ./build/r2w_pilot.exe verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json --summary verify-summary.md &&
+          cat verify-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
       - name: Plan invariant sweep (JSON)

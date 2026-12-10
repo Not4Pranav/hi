@@ -100,7 +100,8 @@ run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. A second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
-JSON contract, `survey --diff` and both sweeps against `build\r2w_pilot.exe`,
+JSON contract, `survey --diff`, `verify` against the same perfect laps with the
+same gate and job summary, and both sweeps against `build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
 rather than only reviewed, and uploads the exe as the `r2w-pilot-windows-x64`
 artifact plus its invariant report as `plan-invariants-windows`. A third job,
