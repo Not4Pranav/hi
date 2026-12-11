@@ -145,6 +145,11 @@ jobs:
         run: >
           ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
           --laps test/fixture/perfect-laps.json
+      - name: Gate catches a changed lap time (sanitizer build)
+        # The same drift cases as the normal build, run on the sanitizer
+        # binary, so a rejection path that only shows up under ASan or UBSan
+        # fails here instead of only on a normal build.
+        run: bash test/tools/gate-drift.sh
 
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
