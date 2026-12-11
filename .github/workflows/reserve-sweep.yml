@@ -93,8 +93,9 @@ jobs:
         # Then it proves the checks themselves: a 0.02 ms change must still
         # pass, so the gate is not too tight; --jobs 1 and --jobs 8 must report
         # the same medians, so the gate cannot fail at random; a fake binary
-        # that always passes must make the script fail; and the checksum check
-        # must fail on a changed copy of each file.
+        # that always passes must make the script fail; the checksum check must
+        # fail on a changed copy of each file; and the report must carry the
+        # gate limits 0.1 ms / 1 ms, so a widened gate fails too.
         # Without this, a gate that silently passed everything would look like
         # a real match.
         run: bash test/tools/gate-drift.sh
@@ -164,7 +165,8 @@ jobs:
         # for the same medians at --jobs 1 and --jobs 8, for the checksum pin
         # of the reference and fixture, for a pin that fails on a changed copy
         # of each, and for the flying grip and corridor checks failing on their
-        # own arm. The liar check runs here too.
+        # own arm, the gate limits 0.1 ms / 1 ms, and the checksum pin. The
+        # liar check runs here too.
         run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json

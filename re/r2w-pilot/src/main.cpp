@@ -2240,6 +2240,9 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     o << "  \"median_standing\": " << medStand << ",\n  \"max_standing\": " << maxStand << ",\n";
     o << "  \"median_centre\": " << medCentre << ",\n  \"max_centre\": " << maxCentre << ",\n";
     o << "  \"lat_util\": " << args.latUtil << ",\n";
+    // The limits the run was gated with, so a widened gate is visible in the
+    // report and gate-drift.sh can reject it.
+    o << "  \"gate_median\": " << GATE_MEDIAN << ",\n  \"gate_max\": " << GATE_MAX << ",\n";
     o << "  \"max_fly_vk\": " << maxLeak << ",\n";
     o << "  \"max_standing_vk\": " << maxStandLeak << ",\n";
     o << "  \"gate\": " << (gate ? "\"PASS\"" : "\"FAIL\"") << "\n}\n";

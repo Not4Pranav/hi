@@ -114,10 +114,11 @@ Both build their reference from the same run, so the lap times match exactly and
 only that one check can fail. Then it runs four meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
 identical medians and maxima, the script itself, run with a fake binary that
-always exits 0 and prints `gate: PASS`, must exit non-zero, and the checksum
-check must fail on a changed copy of the reference and of the fixture and name
-that file. That proves the gate is not too tight, does not depend on the thread
-count, and that these checks can fail:
+always exits 0 and prints `gate: PASS`, must exit non-zero, the checksum check
+must fail on a changed copy of the reference and of the fixture and name that
+file, and the report must state the gate limits of 0.1 ms median and 1 ms max,
+so a widened gate cannot pass. That proves the gate is not too tight, does not
+depend on the thread count, and that these checks can fail:
 
 ```sh
 ./test/tools/gate-drift.sh

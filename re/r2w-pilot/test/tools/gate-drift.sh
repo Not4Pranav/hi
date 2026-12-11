@@ -18,7 +18,7 @@
 #   8. a fixture copy whose tracks are narrower than twice the clearance, with
 #      the same reference treatment, so only the corridor gate can reject it.
 #
-# Then it runs four meta-checks:
+# Then it runs five meta-checks:
 #
 #   9. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
@@ -30,7 +30,9 @@
 #      to be able to fail;
 #  12. the pin check against a changed copy of the reference and of the fixture,
 #      which must exit non-zero and name the file, so the pin is proven to fail
-#      on a file that changed without a new checksums.sha256.
+#      on a file that changed without a new checksums.sha256;
+#  13. the gate limits in that run's report, which must be exactly 0.0001 s
+#      median and 0.001 s max, so a widened gate cannot pass this script.
 #
 # Before any of that it checks the committed reference and fixture against
 # test/fixture/checksums.sha256, so a regenerated reference still passes only
@@ -51,7 +53,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -236,7 +238,8 @@ fi
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
-if "$bin" verify --fixture "$fixture" --laps "$laps" >"$tmp/matched.out" 2>&1; then
+if "$bin" verify --fixture "$fixture" --laps "$laps" --out "$tmp/matched-report.json" \
+  >"$tmp/matched.out" 2>&1; then
   if has_line "$tmp/matched.out" 'gate: PASS'; then
     ok "unchanged reference exits 0 and prints gate: PASS"
   else
@@ -396,10 +399,29 @@ else
   fail "tracks narrower than the clearance" "cannot write the narrow fixture copy"
 fi
 
-# The four meta-checks run only in the outer run. The liar run re-enters this
+# The five meta-checks run only in the outer run. The liar run re-enters this
 # script with GATE_DRIFT_NO_META set, so it checks the drift cases and stops
 # instead of recursing.
 if [ -z "${GATE_DRIFT_NO_META:-}" ]; then
+  # Gate limits: the drift cases above move a lap by fixed amounts, so they
+  # still pass when the limits are widened. Read the limits the run was gated
+  # with and require the documented values.
+  if result=$("$python" - "$tmp/matched-report.json" 2>&1 <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+med, mx = d["gate_median"], d["gate_max"]
+if med != 0.0001 or mx != 0.001:
+    raise SystemExit(f"gate limits are median {med!r} s, max {mx!r} s; expected 0.0001 s and 0.001 s")
+print("median 0.0001 s, max 0.001 s")
+PY
+  ); then
+    result=${result//$'\r'/}
+    ok "gate limits are 0.1 ms median and 1 ms max ($result)"
+  else
+    fail "gate limits" "$result; a wider gate would let real drift pass"
+  fi
+
   # Near-miss drift: one lap moved by 0.02 ms, well inside both gates. It must
   # still pass, or the gate is too tight and rounding noise would fail runs.
   rc=0
