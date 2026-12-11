@@ -103,7 +103,12 @@ covers the fixture; and one circuit added, so the reference names a circuit the
 fixture does not have. All four must exit non-zero and print `gate: FAIL`. The
 median run also checks its report, and the two coverage runs must name the
 circuit they could not match, so a gate that stopped rejecting drift fails the
-script:
+script. Then it runs three meta-checks on the checker: one lap moved by 0.02 ms
+must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
+identical medians and maxima, and the script itself, run with a fake binary that
+always exits 0 and prints `gate: PASS`, must exit non-zero. That proves the
+gate is not too tight, does not depend on the thread count, and that these
+checks can fail:
 
 ```sh
 ./test/tools/gate-drift.sh
@@ -119,7 +124,9 @@ is checked against the JS reference and not only g++ against MSVC; its
 every reference lap time by 0.5 ms, removes one circuit, and adds one circuit
 the fixture does not have. It requires `verify` to exit non-zero with
 `gate: FAIL` for each, so the max gate, the median gate and both coverage
-checks are proven to catch drift. The Windows job runs the same check against
+checks are proven to catch drift. It then proves the check itself: a 0.02 ms
+change must still pass, `--jobs 1` and `--jobs 8` must give the same medians
+and maxima, and a fake binary that always passes must make the script fail. The Windows job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A
 second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the

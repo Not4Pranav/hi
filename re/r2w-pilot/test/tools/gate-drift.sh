@@ -14,6 +14,16 @@
 #   5. a copy with one circuit that the fixture does not have, which must exit
 #      non-zero, print "gate: FAIL", and name it as not in the fixture.
 #
+# Then it runs three meta-checks:
+#
+#   6. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
+#      and print "gate: PASS", so the gate is not too tight for rounding noise;
+#   7. the same reference at --jobs 1 and --jobs 8, whose reports must carry
+#      identical medians and maxima, so the gate does not depend on the thread
+#      count;
+#   8. this script again, with a fake binary that always exits 0 and prints
+#      "gate: PASS", which must exit non-zero, so the checks above are proven
+#      to be able to fail.
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
 #
 # Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
@@ -29,7 +39,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -59,11 +69,12 @@ has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
 # lap by 0.5 ms: over the 0.1 ms median gate, under the 1 ms max gate, so only
 # the median gate can reject it. The third drops one circuit, so the reference
 # no longer covers the fixture. The fourth adds a circuit the fixture does not
-# have, so the reference covers more than the fixture.
+# have, so the reference covers more than the fixture. The fifth moves one lap
+# by 0.02 ms, well inside both gates, so it must still pass.
 changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" "$tmp/missing.json" \
-  "$tmp/extra.json" <<'PY'
+  "$tmp/extra.json" "$tmp/near.json" <<'PY'
 import json, sys
-src, one_lap, median, missing, extra = sys.argv[1:6]
+src, one_lap, median, missing, extra, near = sys.argv[1:7]
 with open(src, encoding="utf-8") as f:
     data = json.load(f)
 rows = [dict(t) for t in data["tracks"]]
@@ -89,7 +100,12 @@ while ghost in ids:
     ghost += "-x"
 dump(extra, rows + [{**rows[0], "id": ghost}])
 
+near_rows = [dict(t) for t in rows]
+near_rows[0]["time"] = old + 0.00002
+dump(near, near_rows)
+
 print(f'one {track["id"]} {old:.6f} {old + 0.05:.6f}')
+print(f'near {track["id"]}')
 print(f'median {len(rows)}')
 print(f'missing {dropped}')
 print(f'extra {ghost}')
@@ -100,6 +116,7 @@ one_desc=$(printf '%s\n' "$changes" | sed -n 's/^one //p')
 median_laps=$(printf '%s\n' "$changes" | sed -n 's/^median //p')
 missing_id=$(printf '%s\n' "$changes" | sed -n 's/^missing //p')
 extra_id=$(printf '%s\n' "$changes" | sed -n 's/^extra //p')
+near_id=$(printf '%s\n' "$changes" | sed -n 's/^near //p')
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
@@ -208,6 +225,75 @@ if has_text "$tmp/extra.out" "reference circuit $extra_id is not in the fixture"
 else
   fail "extra circuit" "did not report '$extra_id' as not in the fixture"
   tail -5 "$tmp/extra.out" >&2
+fi
+
+# The three meta-checks run only in the outer run. The liar run re-enters this
+# script with GATE_DRIFT_NO_META set, so it checks the drift cases and stops
+# instead of recursing.
+if [ -z "${GATE_DRIFT_NO_META:-}" ]; then
+  # Near-miss drift: one lap moved by 0.02 ms, well inside both gates. It must
+  # still pass, or the gate is too tight and rounding noise would fail runs.
+  rc=0
+  "$bin" verify --fixture "$fixture" --laps "$tmp/near.json" >"$tmp/near.out" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    ok "one lap moved by 0.02 ms ($near_id) still exits 0"
+  else
+    fail "one lap moved by 0.02 ms" "exited $rc; the gate rejects drift inside its own limit"
+    tail -5 "$tmp/near.out" >&2
+  fi
+  if has_line "$tmp/near.out" 'gate: PASS'; then
+    ok "one lap moved by 0.02 ms still prints gate: PASS"
+  else
+    fail "one lap moved by 0.02 ms" "did not print 'gate: PASS'"
+    tail -5 "$tmp/near.out" >&2
+  fi
+
+  # Thread count: the same reference solved with one worker and with eight must
+  # give the same medians and maxima, or the gate can fail at random.
+  rc1=0
+  "$bin" verify --fixture "$fixture" --laps "$laps" --jobs 1 --out "$tmp/jobs1.json" \
+    >"$tmp/jobs1.out" 2>&1 || rc1=$?
+  rc8=0
+  "$bin" verify --fixture "$fixture" --laps "$laps" --jobs 8 --out "$tmp/jobs8.json" \
+    >"$tmp/jobs8.out" 2>&1 || rc8=$?
+  if [ "$rc1" -ne 0 ] || [ "$rc8" -ne 0 ]; then
+    fail "thread count" "verify exited $rc1 at --jobs 1 and $rc8 at --jobs 8"
+  elif result=$("$python" - "$tmp/jobs1.json" "$tmp/jobs8.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    one = json.load(f)
+with open(sys.argv[2], encoding="utf-8") as f:
+    eight = json.load(f)
+for key in ("median_fly", "max_fly"):
+    if one[key] != eight[key]:
+        raise SystemExit(f"{key} differs: {one[key]!r} at --jobs 1, {eight[key]!r} at --jobs 8")
+print(f'median {one["median_fly"]:.3e} s, max {one["max_fly"]:.3e} s')
+PY
+  ); then
+    result=${result//$'\r'/}
+    ok "medians and maxima match at --jobs 1 and --jobs 8 ($result)"
+  else
+    fail "thread count" "$result"
+  fi
+
+  # Liar: a fake binary that always exits 0 and prints "gate: PASS". This
+  # script must reject it, or the checks above could all be passing by accident.
+  liar=$tmp/liar
+  printf '#!/usr/bin/env bash\necho "gate: PASS"\nexit 0\n' > "$liar"
+  chmod +x "$liar" 2>/dev/null || true
+  if [ ! -x "$liar" ]; then
+    fail "liar binary" "cannot make $liar executable"
+  else
+    rc=0
+    GATE_DRIFT_NO_META=1 bash "$script_dir/gate-drift.sh" --bin "$liar" \
+      >"$tmp/liar.out" 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      ok "liar binary that always passes is rejected (rc=$rc)"
+    else
+      fail "liar binary" "this script exited 0 against a binary that always passes"
+      tail -5 "$tmp/liar.out" >&2
+    fi
+  fi
 fi
 
 [ "$failed" -eq 0 ]
