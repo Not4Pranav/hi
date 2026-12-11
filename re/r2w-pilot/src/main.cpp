@@ -1976,6 +1976,9 @@ struct VerifyArgs {
   std::string out;
   std::string summary;
   int jobs = 0;
+  // Fraction of the lateral grip the flying profile is solved at. 1.0 is the
+  // grip limit; above 1.0 asks for grip the car does not have.
+  double latUtil = 1.0;
   bool json = false;
 };
 
@@ -2039,10 +2042,16 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
         const r2w::Profile cSol = r2w::solveLap(centre, f.car, f.surface);
         r.cppCentre = cSol.time;
 
+        // The flying solves run at the requested lateral utilisation; 1.0 by
+        // default. Asking for more than the grip makes the flying-grip gate
+        // fail, which is how gate-drift.sh proves that gate can fail. The
+        // standing solve stays at full grip: it has its own gate.
+        r2w::SolveOpts util;
+        util.latUtil = args.latUtil;
         const r2w::Line racing =
             r2w::optimizeLine(f.track,
                               [&](const r2w::Line& l) {
-                                r2w::SolveOpts o;
+                                r2w::SolveOpts o = util;
                                 o.fixedBoost = &cSol.boost;
                                 return r2w::solveLap(l, f.car, f.surface, o).time;
                               },
@@ -2051,7 +2060,7 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
         tuned.kappa = r2w::curvature(tuned.x, tuned.y);
         tuned.hasKappa = true;
 
-        const r2w::Profile sol = r2w::solveLap(tuned, f.car, f.surface);
+        const r2w::Profile sol = r2w::solveLap(tuned, f.car, f.surface, util);
         r2w::SolveOpts so;
         so.standing = true;
         const r2w::Profile stand = r2w::solveLap(tuned, f.car, f.surface, so);
@@ -2059,7 +2068,15 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
         r.cppStand = stand.time;
         r.maxVK = sol.stats.maxVKappaOverG;
         r.standVK = stand.stats.maxVKappaOverG;
+        // lineAudit compares the offset with the bound the optimiser was given,
+        // and that bound never drops below 5 cm. On a track narrower than twice
+        // the clearance the line therefore stays "inside" a corridor that is
+        // not inside the track. Check the walls directly too: the offset plus
+        // the clearance must fit in the half width.
         r.inside = r2w::lineAudit(racing).inside;
+        for (int i = 0; i < racing.n && r.inside; i++) {
+          if (std::fabs(racing.z[i]) + CLEARANCE > 0.5 * f.track.width[i] + 1e-6) r.inside = false;
+        }
 
         auto it = expected.find(r.id);
         if (it == expected.end()) {
@@ -2132,8 +2149,12 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   // lateral cap there), so its reference delta is reported, not gated. What is
   // gated is that the standing profile now stays inside the grip limit.
   const bool standFeasible = maxStandLeak <= 1.0 + 1e-9;
+  // The flying profile must stay inside the grip, and every solved line inside
+  // the corridor. Both numbers were printed before but not gated, so a line the
+  // car cannot hold still printed "gate: PASS".
+  const bool flyFeasible = maxLeak <= 1.0 + 1e-9;
   const bool gate = !anyError && dFly.size() == fx.size() && medFly < GATE_MEDIAN && maxFly < GATE_MAX &&
-                    standFeasible;
+                    flyFeasible && standFeasible && allInside;
   const auto t1 = std::chrono::steady_clock::now();
   const double secs = std::chrono::duration<double>(t1 - t0).count();
 
@@ -2143,8 +2164,8 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   std::printf("standing: median |d| %.4f s, max %.4f s   (reference branch is uncapped)\n", medStand,
               maxStand);
   std::printf("centre  : median |d| %.4f s, max %.4f s\n", medCentre, maxCentre);
-  std::printf("feasibility: flying max v^2*kappa/g = %.4f, standing max = %.4f, every line inside "
-              "corridor: %s\n",
+  std::printf("feasibility: flying max v^2*kappa/g = %.4f (gate <= 1), standing max = %.4f "
+              "(gate <= 1), every line inside corridor: %s (gate yes)\n",
               maxLeak, maxStandLeak, allInside ? "yes" : "NO");
   std::printf("gate: %s\n", gate ? "PASS" : "FAIL");
 
@@ -2181,7 +2202,7 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     }
     m << "\n" << dFly.size() << " / " << fx.size() << " circuits compared, " << jobs
       << " jobs, " << ms(secs) << ". Every line inside the corridor: " << (allInside ? "yes" : "NO")
-      << ".\n\n";
+      << ". Flying grip max v^2*kappa/g: " << maxLeak << " (gate <= 1).\n\n";
     if (anyError) m << "**At least one circuit could not be compared.**\n\n";
     m << "**gate: " << (gate ? "PASS" : "FAIL") << "**\n";
     std::ofstream sf(args.summary, std::ios::app);
@@ -2194,6 +2215,9 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
 
   if (!args.out.empty()) {
     std::ostringstream o;
+    // 17 digits: the reference the gate-drift fixture cases build from this
+    // report must round-trip exactly, or their lap-time deltas would be noise.
+    o.precision(17);
     o << "{\n  \"fixture\": \"" << args.fixture << "\",\n";
     o << "  \"jobs\": " << jobs << ",\n  \"seconds\": " << secs << ",\n";
     o << "  \"tracks\": [\n";
@@ -2215,6 +2239,8 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     o << "  \"median_fly\": " << medFly << ",\n  \"max_fly\": " << maxFly << ",\n";
     o << "  \"median_standing\": " << medStand << ",\n  \"max_standing\": " << maxStand << ",\n";
     o << "  \"median_centre\": " << medCentre << ",\n  \"max_centre\": " << maxCentre << ",\n";
+    o << "  \"lat_util\": " << args.latUtil << ",\n";
+    o << "  \"max_fly_vk\": " << maxLeak << ",\n";
     o << "  \"max_standing_vk\": " << maxStandLeak << ",\n";
     o << "  \"gate\": " << (gate ? "\"PASS\"" : "\"FAIL\"") << "\n}\n";
     if (!writeAll(args.out, o.str())) {
@@ -6345,7 +6371,7 @@ void usage() {
   std::cout << "r2w_pilot — race2win.xyz practice mapper / planner / pilot\n\n"
                "  r2w_pilot selftest\n"
                "  r2w_pilot verify --fixture <tracks.bin> --laps <perfect-laps.json> [--out report.json]\n"
-               "                      [--summary <file.md>] [--jobs N]\n"
+                               "                      [--summary <file.md>] [--jobs N] [--lat-util F]\n"
                "                   re-solve every circuit and compare lap times against the JS\n"
                "                   reference's perfect laps; --summary appends a max-delta table\n"
                "  r2w_pilot survey --fixture <tracks.bin> --out <presets.txt> [--jobs N] [--diff]\n"
@@ -6463,6 +6489,15 @@ int main(int argc, char** argv) {
       else if (k == "--out") a.out = take();
       else if (k == "--summary") a.summary = take();
       else if (k == "--jobs") intFlag(k, take(), 1, 1024, a.jobs);
+      else if (k == "--lat-util") {
+        const std::string v = take();
+        try {
+          a.latUtil = std::stod(v);
+        } catch (const std::exception&) {
+          flagFail("bad value for --lat-util: " + v);
+        }
+        if (!(a.latUtil > 0 && a.latUtil <= 2)) flagFail("--lat-util must be above 0 and at most 2");
+      }
       else if (k == "--json") a.json = true;
       else flagFail("unknown option " + k);
     }

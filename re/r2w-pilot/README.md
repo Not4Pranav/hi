@@ -103,10 +103,15 @@ lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
 case stays under the max gate; one circuit removed, so the reference no longer
 covers the fixture; one circuit added, so the reference names a circuit the
 fixture does not have; and one circuit listed twice, with the same values, so
-only a duplicate check can reject it. All five must exit non-zero and print
+only a duplicate check can reject it. All of them must exit non-zero and print
 `gate: FAIL`. The median run also checks its report, and the three coverage
 runs must name the circuit they could not match, so a gate that stopped
-rejecting drift fails the script. Then it runs four meta-checks on the checker: one lap moved by 0.02 ms
+rejecting drift fails the script. Two more cases change the fixture instead of
+the reference: the plan solved at 1.2 of the lateral grip (`--lat-util 1.2`),
+which only the flying grip check must reject, and a copy whose tracks are
+narrower than twice the clearance, which only the corridor check must reject.
+Both build their reference from the same run, so the lap times match exactly and
+only that one check can fail. Then it runs four meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
 identical medians and maxima, the script itself, run with a fake binary that
 always exits 0 and prints `gate: PASS`, must exit non-zero, and the checksum

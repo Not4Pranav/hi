@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
 # Gate self-check: prove the `verify` gate fails on drift, not only that a
-# matching reference passes. It runs verify five times:
+# matching reference passes. Each case below runs verify with one input changed
+# and must exit non-zero and print "gate: FAIL":
 #
 #   1. the committed reference, which must exit 0 and print "gate: PASS";
-#   2. a copy with one flying lap time moved by 50 ms, which must exit non-zero
-#      and print "gate: FAIL" -- the worst-case gate;
-#   3. a copy with every flying lap time moved by 0.5 ms, which must exit
-#      non-zero, print "gate: FAIL", and report a median over the median gate
-#      with a worst case still under the max gate, so this run trips the median
-#      gate and nothing else;
-#   4. a copy with one circuit removed, which must exit non-zero, print
-#      "gate: FAIL", and name the missing circuit as an error;
-#   5. a copy with one circuit that the fixture does not have, which must exit
-#      non-zero, print "gate: FAIL", and name it as not in the fixture;
-#   6. a copy with one circuit listed twice, which must exit non-zero, print
-#      "gate: FAIL", and name it as listed more than once.
+#   2. a copy with one flying lap time moved by 50 ms -- the worst-case gate;
+#   3. a copy with every flying lap time moved by 0.5 ms, which must report a
+#      median over the median gate with a worst case still under the max gate,
+#      so this run trips the median gate and nothing else;
+#   4. a copy with one circuit removed, which must name the missing circuit;
+#   5. a copy with one circuit that the fixture does not have, which must name
+#      it as not in the fixture;
+#   6. a copy with one circuit listed twice, which must name it as listed more
+#      than once;
+#   7. the fixture solved at 1.2 of the lateral grip, with a reference built
+#      from that same run, so only the flying grip gate can reject it;
+#   8. a fixture copy whose tracks are narrower than twice the clearance, with
+#      the same reference treatment, so only the corridor gate can reject it.
 #
 # Then it runs four meta-checks:
 #
-#   7. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
+#   9. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
-#   8. the same reference at --jobs 1 and --jobs 8, whose reports must carry
+#  10. the same reference at --jobs 1 and --jobs 8, whose reports must carry
 #      identical medians and maxima, so the gate does not depend on the thread
 #      count;
-#   9. this script again, with a fake binary that always exits 0 and prints
+#  11. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit non-zero, so the checks above are proven
 #      to be able to fail;
-#  10. the pin check against a changed copy of the reference and of the fixture,
+#  12. the pin check against a changed copy of the reference and of the fixture,
 #      which must exit non-zero and name the file, so the pin is proven to fail
 #      on a file that changed without a new checksums.sha256.
 #
@@ -49,7 +51,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -74,6 +76,76 @@ ok() { echo "ok   $1"; }
 # redirected file, and `grep -x` would then see a trailing carriage return.
 has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
 has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
+
+# Write a reference whose lap times are the C++ times in a verify report, so a
+# case that changes the fixture can gate only the arm it is testing.
+make_ref() {
+  "$python" - "$1" "$2" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+rows = [{"id": t["id"], "time": t["fly_cpp"], "standing": t["stand_cpp"],
+         "centreTime": t["centre_cpp"]} for t in d["tracks"] if "error" not in t]
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump({"tracks": rows}, f)
+PY
+}
+
+# check_arm <slug> <fixture> <grip|corridor> [extra verify args...]
+# The reference is built from the probe run on the same fixture, so the lap-time
+# gates have nothing to reject: only the named arm may be out of its bound.
+check_arm() {
+  local slug=$1 fx=$2 arm=$3
+  shift 3
+  "$bin" verify --fixture "$fx" --laps "$laps" --out "$tmp/$slug-probe.json" "$@" \
+    >"$tmp/$slug-probe.out" 2>&1 || true
+  if ! make_ref "$tmp/$slug-probe.json" "$tmp/$slug-ref.json"; then
+    fail "$slug" "cannot build a reference from the probe run"
+    return
+  fi
+  local rc=0
+  "$bin" verify --fixture "$fx" --laps "$tmp/$slug-ref.json" --out "$tmp/$slug-report.json" "$@" \
+    >"$tmp/$slug.out" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    ok "$slug exits non-zero (rc=$rc)"
+  else
+    fail "$slug" "exited 0; the gate accepted it"
+  fi
+  if has_line "$tmp/$slug.out" 'gate: FAIL'; then
+    ok "$slug prints gate: FAIL"
+  else
+    fail "$slug" "did not print 'gate: FAIL'"
+    tail -5 "$tmp/$slug.out" >&2
+  fi
+  if result=$("$python" - "$tmp/$slug-report.json" "$arm" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+arm = sys.argv[2]
+if d["gate"] != "FAIL":
+    raise SystemExit("report gate is PASS")
+if d["median_fly"] >= 0.0001 or d["max_fly"] >= 0.001:
+    raise SystemExit(f'lap times also out of bounds: median {d["median_fly"]}, max {d["max_fly"]}')
+if arm == "grip":
+    if d["max_fly_vk"] <= 1.0 + 1e-9:
+        raise SystemExit(f'flying grip {d["max_fly_vk"]} is inside its gate')
+    if not all(t["inside"] for t in d["tracks"]):
+        raise SystemExit("a line also left the corridor")
+    print(f'flying grip {d["max_fly_vk"]:.4f} over 1, corridor yes, lap deltas inside both gates')
+else:
+    if all(t["inside"] for t in d["tracks"]):
+        raise SystemExit("every line still reports inside")
+    if d["max_fly_vk"] > 1.0 + 1e-9:
+        raise SystemExit(f'flying grip {d["max_fly_vk"]} is also over 1')
+    print(f'lines outside the corridor, flying grip {d["max_fly_vk"]:.4f}, lap deltas inside both gates')
+PY
+  ); then
+    result=${result//$'\r'/}
+    ok "$slug fails on its own arm ($result)"
+  else
+    fail "$slug" "$result"
+  fi
+}
 
 # Hash each file that the pin names, under $1, and compare it with the pin.
 # Prints "<file> is <hash>, pinned <hash>" for every mismatch and exits 1.
@@ -291,6 +363,37 @@ if has_text "$tmp/duplicate.out" "reference circuit $dupe_id has more than one r
 else
   fail "duplicate circuit" "did not report '$dupe_id' as listed more than once"
   tail -5 "$tmp/duplicate.out" >&2
+fi
+
+# Flying grip: the plan is solved at 1.2 of the lateral grip, so it asks for
+# grip the car does not have. Only the flying-grip gate can reject it.
+check_arm "flying grip over the limit (--lat-util 1.2)" "$fixture" grip --lat-util 1.2
+
+# Corridor: every track in the copy is 1 m wide, narrower than twice the 0.55 m
+# clearance. The line cannot keep the clearance from the walls, so only the
+# corridor gate can reject this run.
+if "$python" - "$fixture" "$tmp/narrow.bin" <<'PY'
+import struct, sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, "rb") as f:
+    data = bytearray(f.read())
+if data[:8] != b"R2WTRK1\0":
+    raise SystemExit("fixture magic changed")
+count = struct.unpack_from("<i", data, 8)[0]
+off = 12
+for _ in range(count):
+    n = struct.unpack_from("<i", data, off + 64)[0]
+    width = off + 180 + 16 * n  # after the x and y arrays
+    for i in range(n):
+        struct.pack_into("<d", data, width + 8 * i, 1.0)
+    off += 180 + n * 32
+with open(dst, "wb") as f:
+    f.write(data)
+PY
+then
+  check_arm "tracks narrower than the clearance" "$tmp/narrow.bin" corridor
+else
+  fail "tracks narrower than the clearance" "cannot write the narrow fixture copy"
 fi
 
 # The four meta-checks run only in the outer run. The liar run re-enters this

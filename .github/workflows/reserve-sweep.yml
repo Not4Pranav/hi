@@ -85,8 +85,11 @@ jobs:
         # (max gate), every lap by 0.5 ms (median gate), one circuit is removed,
         # one circuit is added that the fixture does not have, and one circuit is
         # listed twice; verify must exit non-zero with "gate: FAIL" each time.
-        # It first pins the reference and fixture by SHA-256, so a regenerated
-        # file fails until checksums.sha256 is updated on purpose.
+        # Two fixture cases follow: a plan solved at 1.2 of the lateral grip must
+        # fail the flying grip check alone, and a copy narrower than twice the
+        # clearance must fail the corridor check alone. It first pins the
+        # reference and fixture by SHA-256, so a regenerated file fails until
+        # checksums.sha256 is updated on purpose.
         # Then it proves the checks themselves: a 0.02 ms change must still
         # pass, so the gate is not too tight; --jobs 1 and --jobs 8 must report
         # the same medians, so the gate cannot fail at random; a fake binary
@@ -159,8 +162,9 @@ jobs:
         # check on the exe that ships, so the MSVC build's gate is proven too,
         # for both the max gate and the median gate, for the 0.02 ms near miss,
         # for the same medians at --jobs 1 and --jobs 8, for the checksum pin
-        # of the reference and fixture, and for a pin that fails on a changed
-        # copy of each. The liar check runs here too.
+        # of the reference and fixture, for a pin that fails on a changed copy
+        # of each, and for the flying grip and corridor checks failing on their
+        # own arm. The liar check runs here too.
         run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
