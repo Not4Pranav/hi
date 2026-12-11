@@ -16,7 +16,7 @@
 #   6. a copy with one circuit listed twice, which must exit non-zero, print
 #      "gate: FAIL", and name it as listed more than once.
 #
-# Then it runs three meta-checks:
+# Then it runs four meta-checks:
 #
 #   7. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
@@ -25,7 +25,10 @@
 #      count;
 #   9. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit non-zero, so the checks above are proven
-#      to be able to fail.
+#      to be able to fail;
+#  10. the pin check against a changed copy of the reference and of the fixture,
+#      which must exit non-zero and name the file, so the pin is proven to fail
+#      on a file that changed without a new checksums.sha256.
 #
 # Before any of that it checks the committed reference and fixture against
 # test/fixture/checksums.sha256, so a regenerated reference still passes only
@@ -46,7 +49,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -71,6 +74,28 @@ ok() { echo "ok   $1"; }
 # redirected file, and `grep -x` would then see a trailing carriage return.
 has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
 has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
+
+# Hash each file that the pin names, under $1, and compare it with the pin.
+# Prints "<file> is <hash>, pinned <hash>" for every mismatch and exits 1.
+check_pin() {
+  "$python" - "$1" "$pin" <<'PY'
+import hashlib, os, sys
+root, pin = sys.argv[1], sys.argv[2]
+bad = []
+with open(pin, encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        want, name = line.split(None, 1)
+        with open(os.path.join(root, name), "rb") as g:
+            got = hashlib.sha256(g.read()).hexdigest()
+        if got != want:
+            bad.append(f"{name} is {got}, pinned {want}")
+if bad:
+    raise SystemExit("; ".join(bad))
+PY
+}
 
 # Changed references. The first moves one lap by 50 ms: 50 times the 1 ms max
 # gate, so no rounding noise can explain the failure. The second moves every
@@ -131,24 +156,7 @@ extra_id=$(printf '%s\n' "$changes" | sed -n 's/^extra //p')
 dupe_id=$(printf '%s\n' "$changes" | sed -n 's/^duplicate //p')
 near_id=$(printf '%s\n' "$changes" | sed -n 's/^near //p')
 
-if result=$("$python" - "$pilot/test/fixture" "$pin" 2>&1 <<'PY'
-import hashlib, os, sys
-root, pin = sys.argv[1], sys.argv[2]
-bad = []
-with open(pin, encoding="utf-8") as f:
-    for line in f:
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        want, name = line.split(None, 1)
-        with open(os.path.join(root, name), "rb") as g:
-            got = hashlib.sha256(g.read()).hexdigest()
-        if got != want:
-            bad.append(f"{name} is {got}, pinned {want}")
-if bad:
-    raise SystemExit("; ".join(bad))
-PY
-); then
+if result=$(check_pin "$pilot/test/fixture" 2>&1); then
   ok "committed reference and fixture match checksums.sha256"
 else
   fail "checksum pin" "$result; update test/fixture/checksums.sha256 only for a deliberate change"
@@ -285,7 +293,7 @@ else
   tail -5 "$tmp/duplicate.out" >&2
 fi
 
-# The three meta-checks run only in the outer run. The liar run re-enters this
+# The four meta-checks run only in the outer run. The liar run re-enters this
 # script with GATE_DRIFT_NO_META set, so it checks the drift cases and stops
 # instead of recursing.
 if [ -z "${GATE_DRIFT_NO_META:-}" ]; then
@@ -352,6 +360,40 @@ PY
       tail -5 "$tmp/liar.out" >&2
     fi
   fi
+
+  # Pin self-check: the pin check before the control run would prove nothing if
+  # it passed a changed file. Copy the committed pair into a temp root, change
+  # one copy at a time, and require the pin check to fail and name that file.
+  for kind in reference fixture; do
+    probe=$tmp/pin-$kind
+    mkdir -p "$probe"
+    cp "$fixture" "$probe/tracks.bin"
+    cp "$laps" "$probe/perfect-laps.json"
+    if [ "$kind" = reference ]; then
+      # A real change: the reference with one lap time moved by 50 ms.
+      cp "$tmp/one-lap.json" "$probe/perfect-laps.json"
+      changed_file=perfect-laps.json
+    else
+      # Any byte change breaks the hash, so flip the last fixture byte.
+      "$python" - "$probe/tracks.bin" <<'PY'
+import sys
+with open(sys.argv[1], "rb") as f:
+    data = bytearray(f.read())
+data[-1] ^= 0xff
+with open(sys.argv[1], "wb") as f:
+    f.write(data)
+PY
+      changed_file=tracks.bin
+    fi
+    rc=0
+    result=$(check_pin "$probe" 2>&1) || rc=$?
+    result=${result//$'\r'/}
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$result" | grep -Fq "$changed_file is"; then
+      ok "checksum pin rejects a changed $kind ($changed_file)"
+    else
+      fail "checksum pin/$kind" "rc=$rc for a changed $changed_file: $result"
+    fi
+  done
 fi
 
 [ "$failed" -eq 0 ]

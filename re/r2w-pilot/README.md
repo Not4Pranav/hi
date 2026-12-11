@@ -106,12 +106,13 @@ fixture does not have; and one circuit listed twice, with the same values, so
 only a duplicate check can reject it. All five must exit non-zero and print
 `gate: FAIL`. The median run also checks its report, and the three coverage
 runs must name the circuit they could not match, so a gate that stopped
-rejecting drift fails the script. Then it runs three meta-checks on the checker: one lap moved by 0.02 ms
+rejecting drift fails the script. Then it runs four meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
-identical medians and maxima, and the script itself, run with a fake binary that
-always exits 0 and prints `gate: PASS`, must exit non-zero. That proves the
-gate is not too tight, does not depend on the thread count, and that these
-checks can fail:
+identical medians and maxima, the script itself, run with a fake binary that
+always exits 0 and prints `gate: PASS`, must exit non-zero, and the checksum
+check must fail on a changed copy of the reference and of the fixture and name
+that file. That proves the gate is not too tight, does not depend on the thread
+count, and that these checks can fail:
 
 ```sh
 ./test/tools/gate-drift.sh

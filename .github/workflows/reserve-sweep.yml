@@ -87,10 +87,11 @@ jobs:
         # listed twice; verify must exit non-zero with "gate: FAIL" each time.
         # It first pins the reference and fixture by SHA-256, so a regenerated
         # file fails until checksums.sha256 is updated on purpose.
-        # Then it proves the check itself: a 0.02 ms change must still pass, so
-        # the gate is not too tight; --jobs 1 and --jobs 8 must report the same
-        # medians, so the gate cannot fail at random; and a fake binary that
-        # always passes must make the script fail.
+        # Then it proves the checks themselves: a 0.02 ms change must still
+        # pass, so the gate is not too tight; --jobs 1 and --jobs 8 must report
+        # the same medians, so the gate cannot fail at random; a fake binary
+        # that always passes must make the script fail; and the checksum check
+        # must fail on a changed copy of each file.
         # Without this, a gate that silently passed everything would look like
         # a real match.
         run: bash test/tools/gate-drift.sh
@@ -157,8 +158,9 @@ jobs:
         # The Linux job proves the gate rejects a changed lap. Run the same
         # check on the exe that ships, so the MSVC build's gate is proven too,
         # for both the max gate and the median gate, for the 0.02 ms near miss,
-        # for the same medians at --jobs 1 and --jobs 8, and for the checksum pin
-        # of the reference and fixture. The liar check runs here too.
+        # for the same medians at --jobs 1 and --jobs 8, for the checksum pin
+        # of the reference and fixture, and for a pin that fails on a changed
+        # copy of each. The liar check runs here too.
         run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe
       - name: Reserve clamp sweep (JSON)
         run: bash test/tools/reserve-sweep.sh --bin build/r2w_pilot.exe --json
