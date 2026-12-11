@@ -126,15 +126,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build with ASan and UBSan
-        # -O1 keeps inlining low, so a report names the source line that did it;
-        # -g keeps that line readable and -fno-omit-frame-pointer gives ASan a
-        # stack it can walk. Same sources and same warnings-as-errors as the
-        # normal Linux build, so the sanitizer build cannot hide a warning.
-        run: >
-          mkdir -p build && g++ -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror
-          -fsanitize=address,undefined -fno-omit-frame-pointer -o build/r2w_pilot
-          src/main.cpp src/line.cpp src/lap.cpp src/json.cpp src/fixture.cpp
-          src/net.cpp src/ws.cpp src/cdp.cpp src/chrome.cpp
+        # Build through build.sh so the source list lives in one place. -O1 keeps
+        # inlining low, so a report names the source line that did it; -g keeps
+        # that line readable and -fno-omit-frame-pointer gives ASan a stack it
+        # can walk. Same warnings-as-errors as the normal Linux build.
+        run: CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Werror" ./build.sh
       - name: Self-test
         run: ./build/r2w_pilot selftest
       - name: JSON contract
@@ -145,11 +141,13 @@ jobs:
         run: >
           ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
           --laps test/fixture/perfect-laps.json
-      - name: Gate catches a changed lap time (sanitizer build)
-        # The same drift cases as the normal build, run on the sanitizer
-        # binary, so a rejection path that only shows up under ASan or UBSan
-        # fails here instead of only on a normal build.
-        run: bash test/tools/gate-drift.sh
+      - name: Drift and error paths (sanitizer build)
+        # The drift cases from the normal build, on the sanitizer binary, so a
+        # rejection path that only shows up under ASan or UBSan fails here. The
+        # meta-checks (gate limits, thread count, the liar and pin self-checks)
+        # are logic checks the normal build already runs, so they are skipped
+        # here to keep this job short.
+        run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
 
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
