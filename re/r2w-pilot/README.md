@@ -95,7 +95,9 @@ two digests under `digests`.
 
 Gate self-check — proves the `verify` gate fails on drift instead of only
 passing a matching reference. It runs `verify` against the committed reference,
-which must exit 0 and print `gate: PASS`. Then it runs five changed copies: one
+which must exit 0 and print `gate: PASS`. First it hashes the committed reference and fixture and compares them with
+`test/fixture/checksums.sha256`, so a regenerated file fails the script until
+its hash is updated on purpose. Then it runs five changed copies: one
 flying lap time moved by 50 ms, which trips the 1 ms max gate; every flying
 lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
 case stays under the max gate; one circuit removed, so the reference no longer

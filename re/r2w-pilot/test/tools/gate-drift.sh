@@ -26,6 +26,10 @@
 #   9. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit non-zero, so the checks above are proven
 #      to be able to fail.
+#
+# Before any of that it checks the committed reference and fixture against
+# test/fixture/checksums.sha256, so a regenerated reference still passes only
+# when its hash is updated in the same change.
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
 #
 # Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
@@ -36,12 +40,13 @@ pilot=$(cd "$script_dir/../.." && pwd)
 bin=$pilot/build/r2w_pilot
 fixture=$pilot/test/fixture/tracks.bin
 laps=$pilot/test/fixture/perfect-laps.json
+pin=$pilot/test/fixture/checksums.sha256
 
 while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -53,6 +58,7 @@ python=$(command -v python3 || command -v python || true)
 [ -x "$bin" ] || { echo "gate-drift: no binary at $bin (run ./build.sh first)" >&2; exit 2; }
 [ -f "$fixture" ] || { echo "gate-drift: no fixture at $fixture" >&2; exit 2; }
 [ -f "$laps" ] || { echo "gate-drift: no reference at $laps" >&2; exit 2; }
+[ -f "$pin" ] || { echo "gate-drift: no checksum pin at $pin" >&2; exit 2; }
 cd "$pilot"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-gate-drift.XXXXXX")
@@ -124,6 +130,29 @@ missing_id=$(printf '%s\n' "$changes" | sed -n 's/^missing //p')
 extra_id=$(printf '%s\n' "$changes" | sed -n 's/^extra //p')
 dupe_id=$(printf '%s\n' "$changes" | sed -n 's/^duplicate //p')
 near_id=$(printf '%s\n' "$changes" | sed -n 's/^near //p')
+
+if result=$("$python" - "$pilot/test/fixture" "$pin" 2>&1 <<'PY'
+import hashlib, os, sys
+root, pin = sys.argv[1], sys.argv[2]
+bad = []
+with open(pin, encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        want, name = line.split(None, 1)
+        with open(os.path.join(root, name), "rb") as g:
+            got = hashlib.sha256(g.read()).hexdigest()
+        if got != want:
+            bad.append(f"{name} is {got}, pinned {want}")
+if bad:
+    raise SystemExit("; ".join(bad))
+PY
+); then
+  ok "committed reference and fixture match checksums.sha256"
+else
+  fail "checksum pin" "$result; update test/fixture/checksums.sha256 only for a deliberate change"
+fi
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
 # would prove nothing about the gate.
