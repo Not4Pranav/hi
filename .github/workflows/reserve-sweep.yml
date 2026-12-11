@@ -108,6 +108,44 @@ jobs:
           path: ${{ github.workspace }}/re/r2w-pilot/verify.json
           if-no-files-found: warn
 
+  sanitizers:
+    # AddressSanitizer and UndefinedBehaviorSanitizer catch a bad read or write,
+    # a leak and undefined behaviour that an optimised build runs past without a
+    # symptom. The selftest, the JSON contract and verify all run here, so the
+    # solver and the gate are exercised under the sanitizers too. verify is the
+    # long one: it solves every circuit in the fixture several times.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    env:
+      # Abort on the first report, so a failure is a failure and not a warning
+      # in the log, and print a source line for it.
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:symbolize=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with ASan and UBSan
+        # -O1 keeps inlining low, so a report names the source line that did it;
+        # -g keeps that line readable and -fno-omit-frame-pointer gives ASan a
+        # stack it can walk. Same sources and same warnings-as-errors as the
+        # normal Linux build, so the sanitizer build cannot hide a warning.
+        run: >
+          mkdir -p build && g++ -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror
+          -fsanitize=address,undefined -fno-omit-frame-pointer -o build/r2w_pilot
+          src/main.cpp src/line.cpp src/lap.cpp src/json.cpp src/fixture.cpp
+          src/net.cpp src/ws.cpp src/cdp.cpp src/chrome.cpp
+      - name: Self-test
+        run: ./build/r2w_pilot selftest
+      - name: JSON contract
+        run: ./test/tools/json-contract.sh
+      - name: Verify against the JS reference perfect laps
+        # The same committed reference and the same 0.1 ms / 1 ms gate as the
+        # normal build, so a build-dependent bug fails here as well.
+        run: >
+          ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json
+
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
     # cannot produce. Build it here with /WX and run the same offline checks

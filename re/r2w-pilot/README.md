@@ -127,7 +127,10 @@ depend on the thread count, and that these checks can fail:
 
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
-run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
+run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
+sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
+the JSON contract and `verify`, so a bad read or write, a leak or undefined
+behaviour in the solver fails the run instead of passing silently. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
