@@ -2074,8 +2074,8 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
         // not inside the track. Check the walls directly too: the offset plus
         // the clearance must fit in the half width.
         r.inside = r2w::lineAudit(racing).inside;
-        for (int i = 0; i < racing.n && r.inside; i++) {
-          if (std::fabs(racing.z[i]) + CLEARANCE > 0.5 * f.track.width[i] + 1e-6) r.inside = false;
+        for (int k = 0; k < racing.n && r.inside; k++) {
+          if (std::fabs(racing.z[k]) + CLEARANCE > 0.5 * f.track.width[k] + 1e-6) r.inside = false;
         }
 
         auto it = expected.find(r.id);
@@ -6371,7 +6371,7 @@ void usage() {
   std::cout << "r2w_pilot — race2win.xyz practice mapper / planner / pilot\n\n"
                "  r2w_pilot selftest\n"
                "  r2w_pilot verify --fixture <tracks.bin> --laps <perfect-laps.json> [--out report.json]\n"
-                               "                      [--summary <file.md>] [--jobs N] [--lat-util F]\n"
+               "                      [--summary <file.md>] [--jobs N] [--lat-util F]\n"
                "                   re-solve every circuit and compare lap times against the JS\n"
                "                   reference's perfect laps; --summary appends a max-delta table\n"
                "  r2w_pilot survey --fixture <tracks.bin> --out <presets.txt> [--jobs N] [--diff]\n"
