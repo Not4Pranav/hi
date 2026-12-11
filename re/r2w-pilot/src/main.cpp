@@ -2004,9 +2004,12 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     return 2;
   }
   std::map<std::string, const r2w::Json*> expected;
+  std::vector<std::string> duplicate;
   for (const auto& row : tracks->array) {
     const r2w::Json* id = row.get("id");
-    if (id && id->type == r2w::Json::STR) expected[id->string] = &row;
+    if (id && id->type == r2w::Json::STR) {
+      if (!expected.emplace(id->string, &row).second) duplicate.push_back(id->string);
+    }
   }
   // A reference circuit the fixture does not have is drift too: no fixture row
   // compares it, so an extra or stale circuit would otherwise pass silently.
@@ -2083,7 +2086,9 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   for (auto& th : pool) th.join();
 
   std::vector<double> dFly, dStand, dCentre;
-  bool anyError = false;
+  // Two rows for one circuit are drift too: the map keeps only the last row, so
+  // a repeated row would otherwise pass silently.
+  bool anyError = !duplicate.empty();
   double maxLeak = 0, maxStandLeak = 0;
   bool allInside = true;
   for (const auto& r : rows) {
@@ -2097,6 +2102,10 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     maxLeak = std::max(maxLeak, r.maxVK);
     maxStandLeak = std::max(maxStandLeak, r.standVK);
     allInside = allInside && r.inside;
+  }
+  for (const auto& id : duplicate) {
+    anyError = true;
+    std::cerr << "verify: reference circuit " << id << " has more than one row\n";
   }
   for (const auto& kv : unmatched) {
     anyError = true;

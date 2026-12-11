@@ -83,8 +83,8 @@ jobs:
       - name: Gate catches a changed lap time
         # Proves the gate is a gate: one reference lap time is moved by 50 ms
         # (max gate), every lap by 0.5 ms (median gate), one circuit is removed,
-        # and one circuit is added that the fixture does not have; verify must
-        # exit non-zero with "gate: FAIL" each time.
+        # one circuit is added that the fixture does not have, and one circuit is
+        # listed twice; verify must exit non-zero with "gate: FAIL" each time.
         # Then it proves the check itself: a 0.02 ms change must still pass, so
         # the gate is not too tight; --jobs 1 and --jobs 8 must report the same
         # medians, so the gate cannot fail at random; and a fake binary that

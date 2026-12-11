@@ -95,15 +95,16 @@ two digests under `digests`.
 
 Gate self-check — proves the `verify` gate fails on drift instead of only
 passing a matching reference. It runs `verify` against the committed reference,
-which must exit 0 and print `gate: PASS`. Then it runs four changed copies: one
+which must exit 0 and print `gate: PASS`. Then it runs five changed copies: one
 flying lap time moved by 50 ms, which trips the 1 ms max gate; every flying
 lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
 case stays under the max gate; one circuit removed, so the reference no longer
-covers the fixture; and one circuit added, so the reference names a circuit the
-fixture does not have. All four must exit non-zero and print `gate: FAIL`. The
-median run also checks its report, and the two coverage runs must name the
-circuit they could not match, so a gate that stopped rejecting drift fails the
-script. Then it runs three meta-checks on the checker: one lap moved by 0.02 ms
+covers the fixture; one circuit added, so the reference names a circuit the
+fixture does not have; and one circuit listed twice, with the same values, so
+only a duplicate check can reject it. All five must exit non-zero and print
+`gate: FAIL`. The median run also checks its report, and the three coverage
+runs must name the circuit they could not match, so a gate that stopped
+rejecting drift fails the script. Then it runs three meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
 identical medians and maxima, and the script itself, run with a fake binary that
 always exits 0 and prints `gate: PASS`, must exit non-zero. That proves the
@@ -121,10 +122,10 @@ run) and the reserve and plan-invariant sweeps. The `reference-verify` job runs
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
 `test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms, moves
-every reference lap time by 0.5 ms, removes one circuit, and adds one circuit
-the fixture does not have. It requires `verify` to exit non-zero with
-`gate: FAIL` for each, so the max gate, the median gate and both coverage
-checks are proven to catch drift. It then proves the check itself: a 0.02 ms
+every reference lap time by 0.5 ms, removes one circuit, adds one circuit
+the fixture does not have, and lists one circuit twice. It requires `verify` to
+exit non-zero with `gate: FAIL` for each, so the max gate, the median gate and
+all three coverage checks are proven to catch drift. It then proves the check itself: a 0.02 ms
 change must still pass, `--jobs 1` and `--jobs 8` must give the same medians
 and maxima, and a fake binary that always passes must make the script fail. The Windows job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A

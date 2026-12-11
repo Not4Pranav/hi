@@ -12,16 +12,18 @@
 #   4. a copy with one circuit removed, which must exit non-zero, print
 #      "gate: FAIL", and name the missing circuit as an error;
 #   5. a copy with one circuit that the fixture does not have, which must exit
-#      non-zero, print "gate: FAIL", and name it as not in the fixture.
+#      non-zero, print "gate: FAIL", and name it as not in the fixture;
+#   6. a copy with one circuit listed twice, which must exit non-zero, print
+#      "gate: FAIL", and name it as listed more than once.
 #
 # Then it runs three meta-checks:
 #
-#   6. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
+#   7. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
-#   7. the same reference at --jobs 1 and --jobs 8, whose reports must carry
+#   8. the same reference at --jobs 1 and --jobs 8, whose reports must carry
 #      identical medians and maxima, so the gate does not depend on the thread
 #      count;
-#   8. this script again, with a fake binary that always exits 0 and prints
+#   9. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit non-zero, so the checks above are proven
 #      to be able to fail.
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
@@ -39,7 +41,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -69,12 +71,13 @@ has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
 # lap by 0.5 ms: over the 0.1 ms median gate, under the 1 ms max gate, so only
 # the median gate can reject it. The third drops one circuit, so the reference
 # no longer covers the fixture. The fourth adds a circuit the fixture does not
-# have, so the reference covers more than the fixture. The fifth moves one lap
-# by 0.02 ms, well inside both gates, so it must still pass.
+# have, so the reference covers more than the fixture. The fifth repeats one
+# circuit with the same values, so only a duplicate check can reject it. The
+# sixth moves one lap by 0.02 ms, well inside both gates, so it must still pass.
 changes=$("$python" - "$laps" "$tmp/one-lap.json" "$tmp/median.json" "$tmp/missing.json" \
-  "$tmp/extra.json" "$tmp/near.json" <<'PY'
+  "$tmp/extra.json" "$tmp/duplicate.json" "$tmp/near.json" <<'PY'
 import json, sys
-src, one_lap, median, missing, extra, near = sys.argv[1:7]
+src, one_lap, median, missing, extra, duplicate, near = sys.argv[1:8]
 with open(src, encoding="utf-8") as f:
     data = json.load(f)
 rows = [dict(t) for t in data["tracks"]]
@@ -100,11 +103,14 @@ while ghost in ids:
     ghost += "-x"
 dump(extra, rows + [{**rows[0], "id": ghost}])
 
+dump(duplicate, rows + [dict(rows[0])])
+
 near_rows = [dict(t) for t in rows]
 near_rows[0]["time"] = old + 0.00002
 dump(near, near_rows)
 
 print(f'one {track["id"]} {old:.6f} {old + 0.05:.6f}')
+print(f'duplicate {track["id"]}')
 print(f'near {track["id"]}')
 print(f'median {len(rows)}')
 print(f'missing {dropped}')
@@ -116,6 +122,7 @@ one_desc=$(printf '%s\n' "$changes" | sed -n 's/^one //p')
 median_laps=$(printf '%s\n' "$changes" | sed -n 's/^median //p')
 missing_id=$(printf '%s\n' "$changes" | sed -n 's/^missing //p')
 extra_id=$(printf '%s\n' "$changes" | sed -n 's/^extra //p')
+dupe_id=$(printf '%s\n' "$changes" | sed -n 's/^duplicate //p')
 near_id=$(printf '%s\n' "$changes" | sed -n 's/^near //p')
 
 # Control run: the unchanged reference must pass, or a non-zero exit below
@@ -225,6 +232,28 @@ if has_text "$tmp/extra.out" "reference circuit $extra_id is not in the fixture"
 else
   fail "extra circuit" "did not report '$extra_id' as not in the fixture"
   tail -5 "$tmp/extra.out" >&2
+fi
+
+# Duplicate circuit: the reference names one circuit twice, with the same
+# values. The map keeps only the last row, so without a check this would pass.
+rc=0
+"$bin" verify --fixture "$fixture" --laps "$tmp/duplicate.json" >"$tmp/duplicate.out" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  ok "duplicate circuit $dupe_id exits non-zero (rc=$rc)"
+else
+  fail "duplicate circuit" "exited 0; verify accepted a reference that lists a circuit twice"
+fi
+if has_line "$tmp/duplicate.out" 'gate: FAIL'; then
+  ok "duplicate circuit $dupe_id prints gate: FAIL"
+else
+  fail "duplicate circuit" "did not print 'gate: FAIL'"
+  tail -5 "$tmp/duplicate.out" >&2
+fi
+if has_text "$tmp/duplicate.out" "reference circuit $dupe_id has more than one row"; then
+  ok "duplicate circuit $dupe_id is reported as listed more than once"
+else
+  fail "duplicate circuit" "did not report '$dupe_id' as listed more than once"
+  tail -5 "$tmp/duplicate.out" >&2
 fi
 
 # The three meta-checks run only in the outer run. The liar run re-enters this
