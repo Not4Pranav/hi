@@ -103,15 +103,16 @@ lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
 case stays under the max gate; one circuit removed, so the reference no longer
 covers the fixture; one circuit added, so the reference names a circuit the
 fixture does not have; and one circuit listed twice, with the same values, so
-only a duplicate check can reject it. All of them must exit non-zero and print
-`gate: FAIL`. The median run also checks its report, and the three coverage
-runs must name the circuit they could not match, so a gate that stopped
-rejecting drift fails the script. Two more cases change the fixture instead of
+only a duplicate check can reject it. All of them must exit 1 and print
+`gate: FAIL` plus the reason line for the gate that caught them, so a crash or
+a usage error cannot count as a rejection. The median run also checks its
+report, and the three coverage runs must name the circuit they could not match,
+so a gate that stopped rejecting drift fails the script. Two more cases change the fixture instead of
 the reference: the plan solved at 1.2 of the lateral grip (`--lat-util 1.2`),
 which only the flying grip check must reject, and a copy whose tracks are
 narrower than twice the clearance, which only the corridor check must reject.
 Both build their reference from the same run, so the lap times match exactly and
-only that one check can fail. Then it runs four meta-checks on the checker: one lap moved by 0.02 ms
+only that one check can fail. Then it runs five meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
 identical medians and maxima, the script itself, run with a fake binary that
 always exits 0 and prints `gate: PASS`, must exit non-zero, the checksum check
@@ -133,8 +134,9 @@ is checked against the JS reference and not only g++ against MSVC; its
 `test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms, moves
 every reference lap time by 0.5 ms, removes one circuit, adds one circuit
 the fixture does not have, and lists one circuit twice. It requires `verify` to
-exit non-zero with `gate: FAIL` for each, so the max gate, the median gate and
-all three coverage checks are proven to catch drift. It then proves the check itself: a 0.02 ms
+exit 1 with `gate: FAIL` and the reason line for each, so a crash cannot pass
+as a rejection and the max gate, the median gate and all three coverage checks
+are proven to catch drift. It then proves the check itself: a 0.02 ms
 change must still pass, `--jobs 1` and `--jobs 8` must give the same medians
 and maxima, and a fake binary that always passes must make the script fail. The Windows job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A

@@ -2168,6 +2168,22 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
               "(gate <= 1), every line inside corridor: %s (gate yes)\n",
               maxLeak, maxStandLeak, allInside ? "yes" : "NO");
   std::printf("gate: %s\n", gate ? "PASS" : "FAIL");
+  // One line per part of the gate that failed, so a reader and gate-drift.sh
+  // can tell a rejection from a crash, and can name the arm that caught it.
+  if (!gate) {
+    if (anyError) std::printf("reason: a circuit could not be compared\n");
+    if (dFly.size() != fx.size())
+      std::printf("reason: compared %zu of %zu circuits\n", dFly.size(), fx.size());
+    if (medFly >= GATE_MEDIAN)
+      std::printf("reason: flying median drift %.3f ms is over the %.2f ms gate\n", 1000 * medFly,
+                  1000 * GATE_MEDIAN);
+    if (maxFly >= GATE_MAX)
+      std::printf("reason: flying max drift %.3f ms is over the %.2f ms gate\n", 1000 * maxFly,
+                  1000 * GATE_MAX);
+    if (!flyFeasible) std::printf("reason: flying grip %.4f is over 1\n", maxLeak);
+    if (!standFeasible) std::printf("reason: standing grip %.4f is over 1\n", maxStandLeak);
+    if (!allInside) std::printf("reason: a line left the corridor\n");
+  }
 
   if (!args.summary.empty()) {
     // Markdown for $GITHUB_STEP_SUMMARY: the deltas against the JS reference in

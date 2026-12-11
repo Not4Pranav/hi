@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Gate self-check: prove the `verify` gate fails on drift, not only that a
 # matching reference passes. Each case below runs verify with one input changed
-# and must exit non-zero and print "gate: FAIL":
+# and must exit 1, print "gate: FAIL" and print the reason line for the arm it
+# trips, so a crash or a usage error (exit 2) cannot count as a rejection:
 #
 #   1. the committed reference, which must exit 0 and print "gate: PASS";
 #   2. a copy with one flying lap time moved by 50 ms -- the worst-case gate;
@@ -26,8 +27,8 @@
 #      identical medians and maxima, so the gate does not depend on the thread
 #      count;
 #  11. this script again, with a fake binary that always exits 0 and prints
-#      "gate: PASS", which must exit non-zero, so the checks above are proven
-#      to be able to fail;
+#      "gate: PASS", which must exit 1, so the checks above are proven to be
+#      able to fail;
 #  12. the pin check against a changed copy of the reference and of the fixture,
 #      which must exit non-zero and name the file, so the pin is proven to fail
 #      on a file that changed without a new checksums.sha256;
@@ -53,7 +54,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -78,6 +79,25 @@ ok() { echo "ok   $1"; }
 # redirected file, and `grep -x` would then see a trailing carriage return.
 has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
 has_text() { tr -d '\r' < "$1" | grep -q "$2"; }
+
+# check_reject <name> <rc> <out> <reason-regex>
+# A rejection must be exit 1, the code verify uses for a gate failure, and must
+# print the reason line for the arm under test. A crash, a bad argument (exit 2)
+# or a missing option then fails here instead of passing as a rejection.
+check_reject() {
+  local name=$1 rc=$2 out=$3 want=$4
+  if [ "$rc" -eq 1 ]; then
+    ok "$name exits 1"
+  else
+    fail "$name" "exited $rc; expected exit 1 from a gate failure"
+  fi
+  if has_text "$out" "$want"; then
+    ok "$name gives its reason ($want)"
+  else
+    fail "$name" "did not print the reason /$want/"
+    tail -5 "$out" >&2
+  fi
+}
 
 # Write a reference whose lap times are the C++ times in a verify report, so a
 # case that changes the fixture can gate only the arm it is testing.
@@ -108,11 +128,12 @@ check_arm() {
   local rc=0
   "$bin" verify --fixture "$fx" --laps "$tmp/$slug-ref.json" --out "$tmp/$slug-report.json" "$@" \
     >"$tmp/$slug.out" 2>&1 || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    ok "$slug exits non-zero (rc=$rc)"
+  if [ "$arm" = grip ]; then
+    reason='^reason: flying grip .* is over 1$'
   else
-    fail "$slug" "exited 0; the gate accepted it"
+    reason='^reason: a line left the corridor$'
   fi
+  check_reject "$slug" "$rc" "$tmp/$slug.out" "$reason"
   if has_line "$tmp/$slug.out" 'gate: FAIL'; then
     ok "$slug prints gate: FAIL"
   else
@@ -252,11 +273,8 @@ fi
 # Max-gate drift: exactly one lap time changed.
 rc=0
 "$bin" verify --fixture "$fixture" --laps "$tmp/one-lap.json" >"$tmp/one-lap.out" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  ok "one lap moved by 50 ms ($one_desc) exits non-zero (rc=$rc)"
-else
-  fail "one lap moved by 50 ms" "exited 0; the max gate did not catch the drift"
-fi
+check_reject "one lap moved by 50 ms ($one_desc)" "$rc" "$tmp/one-lap.out" \
+  '^reason: flying max drift .* is over the 1.00 ms gate$'
 if has_line "$tmp/one-lap.out" 'gate: FAIL'; then
   ok "one lap moved by 50 ms prints gate: FAIL"
 else
@@ -270,11 +288,8 @@ fi
 rc=0
 "$bin" verify --fixture "$fixture" --laps "$tmp/median.json" --out "$tmp/median-report.json" \
   >"$tmp/median.out" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  ok "all $median_laps laps moved by 0.5 ms exits non-zero (rc=$rc)"
-else
-  fail "all laps moved by 0.5 ms" "exited 0; the median gate did not catch the drift"
-fi
+check_reject "all $median_laps laps moved by 0.5 ms" "$rc" "$tmp/median.out" \
+  '^reason: flying median drift .* is over the 0.10 ms gate$'
 if has_line "$tmp/median.out" 'gate: FAIL'; then
   ok "all laps moved by 0.5 ms prints gate: FAIL"
 else
@@ -306,11 +321,8 @@ fi
 # fail and say which circuit it could not compare.
 rc=0
 "$bin" verify --fixture "$fixture" --laps "$tmp/missing.json" >"$tmp/missing.out" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  ok "circuit $missing_id removed exits non-zero (rc=$rc)"
-else
-  fail "circuit removed" "exited 0; verify accepted a reference with a circuit missing"
-fi
+check_reject "circuit $missing_id removed" "$rc" "$tmp/missing.out" \
+  '^reason: a circuit could not be compared$'
 if has_line "$tmp/missing.out" 'gate: FAIL'; then
   ok "circuit $missing_id removed prints gate: FAIL"
 else
@@ -328,11 +340,8 @@ fi
 # verify must fail and say that the circuit is not in the fixture.
 rc=0
 "$bin" verify --fixture "$fixture" --laps "$tmp/extra.json" >"$tmp/extra.out" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  ok "extra circuit $extra_id exits non-zero (rc=$rc)"
-else
-  fail "extra circuit" "exited 0; verify accepted a circuit the fixture does not have"
-fi
+check_reject "extra circuit $extra_id" "$rc" "$tmp/extra.out" \
+  '^reason: a circuit could not be compared$'
 if has_line "$tmp/extra.out" 'gate: FAIL'; then
   ok "extra circuit $extra_id prints gate: FAIL"
 else
@@ -350,11 +359,8 @@ fi
 # values. The map keeps only the last row, so without a check this would pass.
 rc=0
 "$bin" verify --fixture "$fixture" --laps "$tmp/duplicate.json" >"$tmp/duplicate.out" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ]; then
-  ok "duplicate circuit $dupe_id exits non-zero (rc=$rc)"
-else
-  fail "duplicate circuit" "exited 0; verify accepted a reference that lists a circuit twice"
-fi
+check_reject "duplicate circuit $dupe_id" "$rc" "$tmp/duplicate.out" \
+  '^reason: a circuit could not be compared$'
 if has_line "$tmp/duplicate.out" 'gate: FAIL'; then
   ok "duplicate circuit $dupe_id prints gate: FAIL"
 else
@@ -478,10 +484,10 @@ PY
     rc=0
     GATE_DRIFT_NO_META=1 bash "$script_dir/gate-drift.sh" --bin "$liar" \
       >"$tmp/liar.out" 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 1 ]; then
       ok "liar binary that always passes is rejected (rc=$rc)"
     else
-      fail "liar binary" "this script exited 0 against a binary that always passes"
+      fail "liar binary" "this script exited $rc against a binary that always passes; expected 1"
       tail -5 "$tmp/liar.out" >&2
     fi
   fi
