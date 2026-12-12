@@ -62,13 +62,20 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-static-crt.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 out=$tmp/deps.txt
+# dumpbin needs its own directory on PATH for mspdb*.dll and friends.
+export PATH="$(dirname "$dumpbin"):$PATH"
 rc=0
 "$dumpbin" /dependents "$bin" >"$out" 2>&1 || rc=$?
 if [ "$rc" -ne 0 ]; then
   msg="dumpbin exited $rc on $bin"
   echo "static-crt: $msg" >&2
   cat "$out" >&2
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=static-crt::$msg"; fi
+  # Surface the tool output in the run annotations, since the step log is
+  # not readable without admin rights.
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    detail=$(tr '\n' ' ' < "$out" | cut -c1-300)
+    echo "::error title=static-crt::$msg -- $detail"
+  fi
   exit 2
 fi
 
