@@ -149,6 +149,37 @@ jobs:
         # here to keep this job short.
         run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
 
+  thread-sanitizer:
+    # verify solves the circuits on a pool of threads. AddressSanitizer does not
+    # report a data race, so a race between workers that only shows up at a
+    # higher thread count would pass the other jobs. ThreadSanitizer reports it
+    # and this job fails. verify runs at --jobs 8 on purpose: the runner's
+    # default hardware count is lower, and a race needs two workers to show.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    env:
+      # Stop at the first report, so a race is a failure and not a warning in
+      # the log, and print the stack of both accesses.
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with ThreadSanitizer
+        # Build through build.sh so the source list lives in one place. -O1
+        # keeps inlining low, so a report names the source line that raced, and
+        # -g keeps that line readable. Same warnings-as-errors as the normal
+        # Linux build.
+        run: CXXFLAGS="-O1 -g -fsanitize=thread -fno-omit-frame-pointer -Werror" ./build.sh
+      - name: Self-test
+        run: ./build/r2w_pilot selftest
+      - name: Verify against the JS reference perfect laps (8 workers)
+        # The same committed reference and the same 0.1 ms / 1 ms gate as the
+        # normal build, so a race that corrupts a shared result fails here.
+        run: >-
+          ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json --jobs 8
+
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
     # cannot produce. Build it here with /WX and run the same offline checks

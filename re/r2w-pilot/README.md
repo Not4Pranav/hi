@@ -131,7 +131,9 @@ run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the sa
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
 the JSON contract, `verify` and the drift cases of `gate-drift.sh`, so a bad
 read or write, a leak, undefined behaviour or a rejection path that only shows
-up under the sanitizers fails the run instead of passing silently. The `reference-verify` job runs
+up under the sanitizers fails the run instead of passing silently. A `thread-sanitizer` job
+builds the same sources with ThreadSanitizer and runs `selftest` and `verify --jobs 8`, so a
+data race between the solver's worker threads fails the run. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
