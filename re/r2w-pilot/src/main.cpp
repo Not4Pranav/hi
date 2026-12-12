@@ -2145,6 +2145,14 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   const double maxStand = dStand.empty() ? 0 : *std::max_element(dStand.begin(), dStand.end());
   const double medCentre = medianOf(dCentre);
   const double maxCentre = dCentre.empty() ? 0 : *std::max_element(dCentre.begin(), dCentre.end());
+  // A reference regenerated from this port's own solve gives every delta
+  // exactly zero. The JS tool never agrees with the port to the last bit, so a
+  // perfect match is not evidence of parity: it means the reference came from
+  // the port. Fail instead of passing it as the JS reference.
+  auto allExactlyZero = [](const std::vector<double>& d) {
+    return !d.empty() && std::all_of(d.begin(), d.end(), [](double v) { return v == 0.0; });
+  };
+  const bool zeroDeltas = allExactlyZero(dFly) && allExactlyZero(dStand) && allExactlyZero(dCentre);
   // The standing branch deliberately diverges from sim/lap.mjs (which has no
   // lateral cap there), so its reference delta is reported, not gated. What is
   // gated is that the standing profile now stays inside the grip limit.
@@ -2154,7 +2162,7 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
   // car cannot hold still printed "gate: PASS".
   const bool flyFeasible = maxLeak <= 1.0 + 1e-9;
   const bool gate = !anyError && dFly.size() == fx.size() && medFly < GATE_MEDIAN && maxFly < GATE_MAX &&
-                    flyFeasible && standFeasible && allInside;
+                    flyFeasible && standFeasible && allInside && !zeroDeltas;
   const auto t1 = std::chrono::steady_clock::now();
   const double secs = std::chrono::duration<double>(t1 - t0).count();
 
@@ -2183,6 +2191,8 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     if (!flyFeasible) std::printf("reason: flying grip %.4f is over 1\n", maxLeak);
     if (!standFeasible) std::printf("reason: standing grip %.4f is over 1\n", maxStandLeak);
     if (!allInside) std::printf("reason: a line left the corridor\n");
+    if (zeroDeltas)
+      std::printf("reason: every delta is exactly zero; the reference looks regenerated from this port\n");
   }
 
   if (!args.summary.empty()) {
@@ -2220,6 +2230,9 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
       << " jobs, " << ms(secs) << ". Every line inside the corridor: " << (allInside ? "yes" : "NO")
       << ". Flying grip max v^2*kappa/g: " << maxLeak << " (gate <= 1).\n\n";
     if (anyError) m << "**At least one circuit could not be compared.**\n\n";
+    if (zeroDeltas)
+      m << "**Every delta is exactly zero, so the reference looks regenerated "
+           "from this port.**\n\n";
     m << "**gate: " << (gate ? "PASS" : "FAIL") << "**\n";
     std::ofstream sf(args.summary, std::ios::app);
     sf << m.str();
@@ -2256,6 +2269,7 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     o << "  \"median_standing\": " << medStand << ",\n  \"max_standing\": " << maxStand << ",\n";
     o << "  \"median_centre\": " << medCentre << ",\n  \"max_centre\": " << maxCentre << ",\n";
     o << "  \"lat_util\": " << args.latUtil << ",\n";
+    o << "  \"all_deltas_zero\": " << (zeroDeltas ? "true" : "false") << ",\n";
     // The limits the run was gated with, so a widened gate is visible in the
     // report and gate-drift.sh can reject it.
     o << "  \"gate_median\": " << GATE_MEDIAN << ",\n  \"gate_max\": " << GATE_MAX << ",\n";

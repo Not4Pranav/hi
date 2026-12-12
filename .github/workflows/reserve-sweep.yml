@@ -92,7 +92,10 @@ jobs:
         # (max gate), every lap by 0.5 ms (median gate), one circuit is removed,
         # one circuit is added that the fixture does not have, and one circuit is
         # listed twice; verify must exit 1 and print "gate: FAIL" plus the
-        # reason line each time, so a crash cannot count as a rejection.
+        # reason line each time, so a crash cannot count as a rejection. A
+        # reference built from the port's own solve has every delta exactly zero
+        # and must fail too, so a regenerated reference cannot pose as the JS
+        # one.
         # Two fixture cases follow: a plan solved at 1.2 of the lateral grip must
         # fail the flying grip check alone, and a copy narrower than twice the
         # clearance must fail the corridor check alone. It first pins the

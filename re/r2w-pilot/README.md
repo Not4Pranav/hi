@@ -159,13 +159,19 @@ runs `test/tools/checker-drift.sh`, so a plan checker that accepts bad input
 fails the run. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
-`--summary` max-delta table lands on the run page. The same job then runs
-`test/tools/gate-drift.sh`, which moves one reference lap time by 50 ms, moves
-every reference lap time by 0.5 ms, removes one circuit, adds one circuit
-the fixture does not have, and lists one circuit twice. It requires `verify` to
-exit 1 with `gate: FAIL` and the reason line for each, so a crash cannot pass
-as a rejection and the max gate, the median gate and all three coverage checks
-are proven to catch drift. It then proves the check itself: a 0.02 ms
+`--summary` max-delta table lands on the run page. The fixture carries a
+provenance block with the JS commit, the source file hash and the branch, so a
+regenerated copy can be traced. `verify` also fails when every flying, standing
+and centre delta is exactly zero: the JS tool never agrees to the last bit, so a
+perfect match means the reference came from the port, not from the JS one. The same job then runs
+`test/tools/gate-drift.sh`, which builds a reference from the port's own solve
+(every delta exactly zero), moves one reference lap time by 50 ms, moves every
+reference lap time by 0.5 ms, removes one circuit, adds one circuit the fixture
+does not have, and lists one circuit twice. It requires `verify` to exit 1 with
+`gate: FAIL` and the reason line for each, so a crash cannot pass as a
+rejection and the regenerated-reference check, the max gate, the median gate
+and all three coverage checks are proven to catch drift. It then proves the
+check itself: a 0.02 ms
 change must still pass, `--jobs 1` and `--jobs 8` must give the same medians
 and maxima, and a fake binary that always passes must make the script fail. The Windows job runs the same check against
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A

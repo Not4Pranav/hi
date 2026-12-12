@@ -1,6 +1,12 @@
 {
- "note": "Reduced from re/rare2win/sim/perfect-laps.json: only the per-track fields r2w_pilot verify reads (id, centreTime, time, standing), for every circuit in test/fixture/tracks.bin. Regenerate from the JS reference if it moves.",
+ "note": "Reduced from re/rare2win/sim/perfect-laps.json: only the per-track fields r2w_pilot verify reads (id, centreTime, time, standing), for every circuit in test/fixture/tracks.bin. Regenerate from the JS reference if it moves. The provenance block names the JS commit the source came from and the SHA-256 of that source file.",
  "source": "re/rare2win/sim/perfect-laps.json",
+ "provenance": {
+  "source": "re/rare2win/sim/perfect-laps.json",
+  "sourceSha256": "06ad203c159bb0f82364597e14e26b56beb502d42c52eb3b13c6013439be5700",
+  "jsCommit": "67c701cb3e1138a31beacea78fcbdaa1d0fe5b47",
+  "jsBranch": "game-fixes"
+ },
  "generatedAt": "2026-11-21T11:03:44.417Z",
  "tracks": [
   {

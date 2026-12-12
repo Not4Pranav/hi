@@ -5,34 +5,37 @@
 # trips, so a crash or a usage error (exit 2) cannot count as a rejection:
 #
 #   1. the committed reference, which must exit 0 and print "gate: PASS";
-#   2. a copy with one flying lap time moved by 50 ms -- the worst-case gate;
-#   3. a copy with every flying lap time moved by 0.5 ms, which must report a
+#   2. a reference built from the port's own solve, whose every delta is
+#      exactly zero. The JS tool never matches to the last bit, so this is a
+#      regenerated reference and must fail instead of passing as the JS one;
+#   3. a copy with one flying lap time moved by 50 ms -- the worst-case gate;
+#   4. a copy with every flying lap time moved by 0.5 ms, which must report a
 #      median over the median gate with a worst case still under the max gate,
 #      so this run trips the median gate and nothing else;
-#   4. a copy with one circuit removed, which must name the missing circuit;
-#   5. a copy with one circuit that the fixture does not have, which must name
+#   5. a copy with one circuit removed, which must name the missing circuit;
+#   6. a copy with one circuit that the fixture does not have, which must name
 #      it as not in the fixture;
-#   6. a copy with one circuit listed twice, which must name it as listed more
+#   7. a copy with one circuit listed twice, which must name it as listed more
 #      than once;
-#   7. the fixture solved at 1.2 of the lateral grip, with a reference built
+#   8. the fixture solved at 1.2 of the lateral grip, with a reference built
 #      from that same run, so only the flying grip gate can reject it;
-#   8. a fixture copy whose tracks are narrower than twice the clearance, with
+#   9. a fixture copy whose tracks are narrower than twice the clearance, with
 #      the same reference treatment, so only the corridor gate can reject it.
 #
 # Then it runs five meta-checks:
 #
-#   9. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
+#  10. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
-#  10. the same reference at --jobs 1 and --jobs 8, whose reports must carry
+#  11. the same reference at --jobs 1 and --jobs 8, whose reports must carry
 #      identical medians and maxima, so the gate does not depend on the thread
 #      count;
-#  11. this script again, with a fake binary that always exits 0 and prints
+#  12. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit 1, so the checks above are proven to be
 #      able to fail;
-#  12. the pin check against a changed copy of the reference and of the fixture,
+#  13. the pin check against a changed copy of the reference and of the fixture,
 #      which must exit non-zero and name the file, so the pin is proven to fail
 #      on a file that changed without a new checksums.sha256;
-#  13. the gate limits in that run's report, which must be exactly 0.0001 s
+#  14. the gate limits in that run's report, which must be exactly 0.0001 s
 #      median and 0.001 s max, so a widened gate cannot pass this script.
 #
 # Before any of that it checks the committed reference and fixture against
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -123,6 +126,21 @@ check_arm() {
     >"$tmp/$slug-probe.out" 2>&1 || true
   if ! make_ref "$tmp/$slug-probe.json" "$tmp/$slug-ref.json"; then
     fail "$slug" "cannot build a reference from the probe run"
+    return
+  fi
+  # This case tests one gate arm. A reference built from the same solve would
+  # also trip the regenerated-reference check, so move one flying lap by
+  # 0.02 ms: inside both lap gates, and no longer exactly zero.
+  if ! "$python" - "$tmp/$slug-ref.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+d["tracks"][0]["time"] += 0.00002
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(d, f)
+PY
+  then
+    fail "$slug" "cannot move one lap off the exact-zero case"
     return
   fi
   local rc=0
@@ -268,6 +286,28 @@ if "$bin" verify --fixture "$fixture" --laps "$laps" --out "$tmp/matched-report.
   fi
 else
   fail "unchanged reference" "exited non-zero, so the drift runs below prove nothing"
+fi
+
+# Regenerated reference: built from the port's own solve, so every flying,
+# standing and centre delta is exactly zero. That must fail: the JS tool does
+# not agree to the last bit, so a perfect match means the reference came from
+# the port and proves nothing about parity with the JS one.
+# The control run writes the report this case needs. The liar self-check runs a
+# fake binary that writes no report, so skip this case there; the cases above
+# already prove the liar is rejected.
+if [ -z "${GATE_DRIFT_NO_META:-}" ]; then
+  make_ref "$tmp/matched-report.json" "$tmp/port-ref.json" \
+    || { echo "gate-drift: cannot build a reference from the port" >&2; exit 2; }
+  rc=0
+  "$bin" verify --fixture "$fixture" --laps "$tmp/port-ref.json" >"$tmp/port.out" 2>&1 || rc=$?
+  check_reject "reference built from the port's own times" "$rc" "$tmp/port.out" \
+    '^reason: every delta is exactly zero'
+  if has_line "$tmp/port.out" 'gate: FAIL'; then
+    ok "reference built from the port prints gate: FAIL"
+  else
+    fail "reference built from the port" "did not print 'gate: FAIL'"
+    tail -5 "$tmp/port.out" >&2
+  fi
 fi
 
 # Max-gate drift: exactly one lap time changed.
