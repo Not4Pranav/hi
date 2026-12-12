@@ -222,6 +222,10 @@ jobs:
         run: ./build-cmake/Release/r2w_pilot.exe selftest
       - name: Self-test
         run: ./build/r2w_pilot.exe selftest
+      - name: Static CRT (no dynamic runtime imports)
+        # The shipped exe is built with /MT, so dumpbin /dependents must not
+        # list VCRUNTIME140, MSVCP140 or ucrtbase. A /MD slip fails here.
+        run: bash test/tools/static-crt.sh --bin build/r2w_pilot.exe
       - name: JSON contract
         # Invoke through bash: Git Bash does not honour the exec bit, and the
         # script needs python on PATH (it falls back to `python` on Windows).
