@@ -19,52 +19,78 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-dumpbin=$(command -v dumpbin 2>/dev/null || command -v dumpbin.exe 2>/dev/null || true)
+fail_setup() {
+  echo "static-crt: $1" >&2
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=static-crt::$1"; fi
+  exit 2
+}
+
+dumpbin=""
+# 1. PATH lookup (ilammy/msvc-dev-cmd puts dumpbin on PATH).
+for name in dumpbin dumpbin.exe; do
+  if cand=$(command -v "$name" 2>/dev/null) && [ -n "$cand" ]; then dumpbin=$cand; break; fi
+done
+
+# 2. vswhere, if present.
 if [ -z "$dumpbin" ]; then
-  # Fall back to a common MSVC install location when PATH was not set up.
+  for vswhere in \
+    "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" \
+    "/c/Program Files/Microsoft Visual Studio/Installer/vswhere.exe"; do
+    if [ -x "$vswhere" ]; then
+      vsdir=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>/dev/null | tr -d '\r')
+      if [ -n "$vsdir" ]; then
+        cand=$(find "$vsdir" -name dumpbin.exe -type f 2>/dev/null | head -1)
+        if [ -n "$cand" ] && [ -x "$cand" ]; then dumpbin=$cand; break; fi
+      fi
+    fi
+  done
+fi
+
+# 3. Common install locations.
+if [ -z "$dumpbin" ]; then
   for cand in \
-    "/c/Program Files/Microsoft Visual Studio"/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe \
-    "/c/Program Files (x86)/Microsoft Visual Studio"/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe; do
+    /c/Program\ Files/Microsoft\ Visual\ Studio/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe \
+    /c/Program\ Files\ \(x86\)/Microsoft\ Visual\ Studio/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe; do
     if [ -x "$cand" ]; then dumpbin=$cand; break; fi
   done
 fi
-[ -n "$dumpbin" ] || { echo "static-crt: dumpbin not found on PATH" >&2; exit 2; }
-[ -f "$bin" ] || { echo "static-crt: no binary at $bin (run build.bat first)" >&2; exit 2; }
+
+[ -n "$dumpbin" ] || fail_setup "dumpbin not found on PATH or in a Visual Studio install"
+[ -f "$bin" ] || fail_setup "no binary at $bin (run build.bat first)"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-static-crt.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 out=$tmp/deps.txt
-if ! "$dumpbin" /dependents "$bin" >"$out" 2>"$tmp/err.txt"; then
-  echo "static-crt: dumpbin failed (rc=$?)" >&2
-  cat "$tmp/err.txt" >&2
+rc=0
+"$dumpbin" /dependents "$bin" >"$out" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  msg="dumpbin exited $rc on $bin"
+  echo "static-crt: $msg" >&2
   cat "$out" >&2
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=static-crt::$msg"; fi
   exit 2
 fi
 
 failed=0
-# Forbidden dynamic CRT imports. Match case-insensitively as a word boundary
-# so a name like "VCRUNTIME140.dll" still trips the check.
-forbidden="VCRUNTIME140|MSVCP140|ucrtbase"
-hits=$(tr -d '\r' < "$out" | grep -iE "$forbidden" || true)
-if [ -n "$hits" ]; then
+forbidden_hits=$(tr -d '\r' < "$out" | grep -iE 'VCRUNTIME140|MSVCP140|ucrtbase' || true)
+if [ -n "$forbidden_hits" ]; then
   echo "FAIL static CRT: dynamic CRT import found:" >&2
-  printf '%s\n' "$hits" >&2
+  printf '%s\n' "$forbidden_hits" >&2
   failed=1
 else
   echo "ok   no VCRUNTIME140, MSVCP140 or ucrtbase import"
 fi
 
-# Sanity: dumpbin must actually have reported dependencies, so an empty or
-# failed parse cannot pass as "static".
-if ! grep -qi "dependencies" "$out" 2>/dev/null; then
-  echo "FAIL static CRT: dumpbin output has no dependency list" >&2
+if ! tr -d '\r' < "$out" | grep -qi 'dependenc'; then
+  msg="dumpbin output has no dependency list"
+  echo "FAIL static CRT: $msg" >&2
+  cat "$out" >&2
   failed=1
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=static-crt::$msg"; fi
 fi
 
 if [ "$failed" -ne 0 ]; then
-  echo "----- dumpbin output -----" >&2
-  cat "$out" >&2
   exit 1
 fi
 exit 0
