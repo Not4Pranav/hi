@@ -76,7 +76,13 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-gate-drift.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 failed=0
-fail() { echo "FAIL $1: $2" >&2; failed=$((failed + 1)); }
+fail() {
+  echo "FAIL $1: $2" >&2
+  failed=$((failed + 1))
+  # Surface the case on the run page: the step log is not readable without
+  # admin rights, and the case name plus message is what a reader needs.
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=gate-drift $1::$2"; fi
+}
 ok() { echo "ok   $1"; }
 # Match a whole line with the CR stripped: the MSVC exe writes CRLF to a
 # redirected file, and `grep -x` would then see a trailing carriage return.
