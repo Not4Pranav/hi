@@ -246,8 +246,9 @@ jobs:
         # check on the exe that ships, so the MSVC build's gate is proven too,
         # for both the max gate and the median gate, for the 0.02 ms near miss,
         # for the same medians at --jobs 1 and --jobs 8, for the checksum pin
-        # of the reference and fixture, for a pin that fails on a changed copy
-        # of each, and for the flying grip and corridor checks failing on their
+        # of the reference, fixture and manifest, for a pin that fails on a
+        # changed copy of each, and for the flying grip and corridor checks
+        # failing on their
         # own arm, the gate limits 0.1 ms / 1 ms, and the checksum pin. The
         # liar check runs here too.
         run: bash test/tools/gate-drift.sh --bin build/r2w_pilot.exe

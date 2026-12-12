@@ -7,7 +7,9 @@ presets/presets.txt text eol=lf
 # The fixture is a binary track record; any line-ending conversion would corrupt it.
 test/fixture/tracks.bin binary
 
-# The reference and the checksum pin are hashed byte for byte by
-# test/tools/gate-drift.sh, so a CRLF worktree would fail the pin on Windows.
+# The reference, the fixture manifest and the checksum pin are hashed byte for
+# byte by test/tools/gate-drift.sh, so a CRLF worktree would fail the pin on
+# Windows.
 test/fixture/perfect-laps.json text eol=lf
+test/fixture/manifest.json text eol=lf
 test/fixture/checksums.sha256 text eol=lf
