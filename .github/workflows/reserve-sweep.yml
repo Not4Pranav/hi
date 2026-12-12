@@ -57,6 +57,13 @@ jobs:
           name: plan-invariants
           path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
           if-no-files-found: warn
+      - name: Checker self-checks (the plan checkers can fail)
+        # Feeds plan-invariants.sh a stand-in binary whose plan breaks one
+        # invariant at a time, and plan-parity.sh two reports that disagree in
+        # one field, so a checker that accepts bad input fails the run. A good
+        # input must still pass, and the parity notes and near-miss deltas must
+        # still pass, so a checker that rejects everything fails too.
+        run: bash test/tools/checker-drift.sh
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++

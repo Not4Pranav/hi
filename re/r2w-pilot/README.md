@@ -125,6 +125,27 @@ depend on the thread count, and that these checks can fail:
 ./test/tools/gate-drift.sh
 ```
 
+Checker self-check — proves the two plan checkers can fail, the way the gate
+self-check proves `verify`. It feeds `plan-invariants.sh` a stand-in binary whose
+solved plan breaks one invariant at a time: grip over the limit, a node over its
+own cap, a non-finite value, a line outside the corridor, speed or braking over
+the limit, a missing audit block, a node count mismatch, `ok: false`, a non-zero
+exit, a non-empty stderr, a document that is not JSON, and a circuit list that
+does not match the coverage count. Each case must exit non-zero and print the
+reason. A plan inside every limit must still pass, so a checker that rejects
+everything fails too. It then feeds `plan-parity.sh` pairs of reports that
+disagree in one field: worst-node utilisation, lap time, one node value, a
+missing circuit, a duplicate row, `ok: false`, a node array of the wrong length,
+a failed sweep, and a report that is not JSON. Each pair must exit 1 (2 for a
+setup error) and print the matching message. A digest difference with every node
+inside tolerance, a different worst-node index with the same numbers, and deltas
+inside the tolerances must all pass, so the parity check is not too tight. A
+last case proves the harness itself flags a wrong exit code:
+
+```sh
+./test/tools/checker-drift.sh
+```
+
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
@@ -133,7 +154,9 @@ the JSON contract, `verify` and the drift cases of `gate-drift.sh`, so a bad
 read or write, a leak, undefined behaviour or a rejection path that only shows
 up under the sanitizers fails the run instead of passing silently. A `thread-sanitizer` job
 builds the same sources with ThreadSanitizer and runs `selftest` and `verify --jobs 8`, so a
-data race between the solver's worker threads fails the run. The `reference-verify` job runs
+data race between the solver's worker threads fails the run. The first job also
+runs `test/tools/checker-drift.sh`, so a plan checker that accepts bad input
+fails the run. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The same job then runs
