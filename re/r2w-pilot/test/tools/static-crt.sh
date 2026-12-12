@@ -6,6 +6,10 @@
 #
 # Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
 set -uo pipefail
+# Git Bash (MSYS) rewrites arguments that start with / into Windows paths,
+# which would turn /dependents into a file path. Disable that conversion.
+export MSYS_NO_PATHCONV=1
+export MSYS2_ARG_CONV_EXCL='*'
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pilot=$(cd "$script_dir/../.." && pwd)
