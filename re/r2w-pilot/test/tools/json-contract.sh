@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Offline JSON contract check: every offline command that accepts --json must
-# write exactly one machine-readable document to stdout (diagnostics go to
-# stderr), and that document must parse as JSON. Run after any change to the
-# command reporting or to JsonSink:
+# exit 0, write exactly one machine-readable JSON object to stdout (diagnostics
+# go to stderr), and that object must carry "ok": true. Run after any change to
+# the command reporting or to JsonSink:
 #
 #   test/tools/json-contract.sh [--bin build/r2w_pilot]
 #
+# A command that fails the command, or reports a problem in its document, must
+# not pass the contract.
 # Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
 set -uo pipefail
 
@@ -19,7 +21,7 @@ trace=$pilot/test/trace/palmgrove-kart-dry-soft.json
 while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \\{0,1\\}//'; exit 0 ;;
+    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "json-contract: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -41,13 +43,18 @@ failed=0
 fail() { echo "FAIL $1: $2" >&2; failed=$((failed + 1)); }
 ok() { echo "ok   $1"; passed=$((passed + 1)); }
 
-# Run one command, capture stdout/stderr, and require stdout to be exactly one
-# parseable JSON document.
+# Run one command, capture stdout/stderr, and require: exit 0, stdout is exactly
+# one parseable JSON object, and that object has "ok": true.
 check() {
   local name=$1; shift
   local out=$tmp/$name.out err=$tmp/$name.err rc
   rc=0
   "$@" >"$out" 2>"$err" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "$name" "exit code $rc, expected 0 (stderr: $(head -1 "$err"))"
+    echo "----- stdout -----" >&2; cat "$out" >&2
+    return
+  fi
   if [ ! -s "$out" ]; then
     fail "$name" "stdout is empty (rc=$rc, stderr: $(head -1 "$err"))"
     return
@@ -67,9 +74,14 @@ dec = json.JSONDecoder()
 val, idx = dec.raw_decode(rest)
 if idx != len(rest):
     raise SystemExit("trailing data after JSON document")
+# the contract document is an object that reports its own success
+if not isinstance(obj, dict):
+    raise SystemExit("top-level JSON value is not an object")
+if obj.get("ok") is not True:
+    raise SystemExit("ok is %r, expected true" % (obj.get("ok"),))
 PY
   then
-    fail "$name" "stdout is not exactly one JSON document (rc=$rc)"
+    fail "$name" "stdout is not one JSON object with ok: true (rc=$rc)"
     echo "----- stdout -----" >&2; cat "$out" >&2
     echo "----- stderr -----" >&2; cat "$err" >&2
     return

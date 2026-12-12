@@ -34,8 +34,10 @@ the preset store and its failure paths, with no fixture and no browser:
 ./build/r2w_pilot selftest
 ```
 
-JSON contract — every offline command that accepts `--json` must write exactly
-one parseable document to stdout. This is what CI runs:
+JSON contract — every offline command that accepts `--json` must exit 0,
+write exactly one parseable document to stdout, and report `"ok": true`. A
+command that fails, or reports a problem, fails the contract. This is what CI
+runs:
 
 ```sh
 ./test/tools/json-contract.sh
