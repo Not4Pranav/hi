@@ -37,6 +37,7 @@ cd "$pilot"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-json-contract.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+printf '{bad\n' > "$tmp/badlaps.json"
 
 passed=0
 failed=0
@@ -89,6 +90,45 @@ PY
   ok "$name"
 }
 
+# Run one command that must fail on bad input: non-zero exit, stdout is exactly
+# one JSON object, and that object reports "ok": false. A command that exits 0,
+# prints no JSON, or claims success fails this check.
+check_fail() {
+  local name=$1; shift
+  local out=$tmp/$name.out err=$tmp/$name.err rc
+  rc=0
+  "$@" >"$out" 2>"$err" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    fail "$name" "exit code 0, expected non-zero (stderr: $(head -1 "$err"))"
+    echo "----- stdout -----" >&2; cat "$out" >&2
+    return
+  fi
+  if [ ! -s "$out" ]; then
+    fail "$name" "stdout is empty on failure (rc=$rc, stderr: $(head -1 "$err"))"
+    return
+  fi
+  if ! "$python" - "$out" <<'PY'
+import json, sys
+data = open(sys.argv[1], "rb").read()
+rest = data.decode("utf-8", "replace").strip()
+dec = json.JSONDecoder()
+val, idx = dec.raw_decode(rest)
+if idx != len(rest):
+    raise SystemExit("trailing data after JSON document")
+if not isinstance(val, dict):
+    raise SystemExit("top-level JSON value is not an object")
+if val.get("ok") is not False:
+    raise SystemExit("ok is %r, expected false" % (val.get("ok"),))
+PY
+  then
+    fail "$name" "failure is not one JSON object with ok: false (rc=$rc)"
+    echo "----- stdout -----" >&2; cat "$out" >&2
+    echo "----- stderr -----" >&2; cat "$err" >&2
+    return
+  fi
+  ok "$name"
+}
+
 # Offline commands (no browser, no game session).
 check selftest "$bin" selftest --json
 check fixture "$bin" fixture --json
@@ -97,6 +137,22 @@ check verify "$bin" verify --fixture "$fixture" --laps "$laps" --json
 check survey "$bin" survey --fixture "$fixture" --out "$tmp/survey.txt" --diff --json
 check drive-plan "$bin" drive --plan --track palmgrove-kart --json
 check replay "$bin" replay --trace "$trace" --json
+
+# Input errors: a bad command line or a missing input must still produce one
+# JSON document with ok: false rather than a usage dump or a crash.
+check_fail selftest-bad-flag "$bin" selftest --bogus --json
+check_fail fixture-missing "$bin" fixture --fixture /no/such/tracks.bin --json
+check_fail fixture-bad-manifest "$bin" fixture --manifest /no/such/manifest.json --json
+check_fail presets-missing "$bin" presets --fixture /no/such/tracks.bin --json
+check_fail verify-missing-fixture "$bin" verify --fixture /no/such/tracks.bin --laps "$laps" --json
+check_fail verify-missing-laps "$bin" verify --fixture "$fixture" --laps /no/such/laps.json --json
+check_fail verify-bad-laps "$bin" verify --fixture "$fixture" --laps "$tmp/badlaps.json" --json
+check_fail survey-missing "$bin" survey --fixture /no/such/tracks.bin --out "$tmp/survey.txt" --diff --json
+check_fail drive-plan-missing-track "$bin" drive --plan --track no-such-circuit --json
+check_fail drive-plan-no-track "$bin" drive --plan --json
+check_fail drive-plan-missing-fixture "$bin" drive --plan --track palmgrove-kart --fixture /no/such/tracks.bin --json
+check_fail replay-missing "$bin" replay --trace /no/such/trace.json --json
+check_fail unknown-command "$bin" frobnicate --json
 
 # The fixture document must also match the pinned manifest: 58 tracks, the
 # fixture digest and no manifest problems. check() already requires ok: true and

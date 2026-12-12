@@ -36,7 +36,9 @@ the preset store and its failure paths, with no fixture and no browser:
 
 JSON contract — every offline command that accepts `--json` must exit 0,
 write exactly one parseable document to stdout, and report `"ok": true`. A
-command that fails, or reports a problem, fails the contract. The `fixture`
+command that fails, or reports a problem, fails the contract, and a command
+given bad input must exit non-zero and write one document with `"ok": false`
+instead of a usage dump or a crash. The `fixture`
 document must also report 58 tracks and the fixture digest
 `c9fd976fac883c45` from the pinned manifest. This is what CI runs:
 

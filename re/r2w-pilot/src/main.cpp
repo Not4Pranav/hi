@@ -2000,10 +2000,18 @@ int cmdVerify(const VerifyArgs& args, r2w::JsonSink* sink = nullptr) {
     return 2;
   }
   const std::string lapText((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
-  const r2w::Json laps = r2w::parseJson(lapText);
+  r2w::Json laps;
+  try {
+    laps = r2w::parseJson(lapText);
+  } catch (const std::exception& e) {
+    if (sink) sink->fail(std::string("bad laps file: ") + e.what());
+    std::cerr << "verify: bad laps file: " << e.what() << "\n";
+    return 2;
+  }
   const r2w::Json* tracks = laps.get("tracks");
   if (!tracks || tracks->type != r2w::Json::ARR) {
-    std::cerr << "perfect-laps.json has no tracks array\n";
+    if (sink) sink->fail("perfect-laps.json has no tracks array");
+    std::cerr << "verify: perfect-laps.json has no tracks array\n";
     return 2;
   }
   std::map<std::string, const r2w::Json*> expected;
@@ -3677,7 +3685,14 @@ std::string surveyAction(const SurveyRow& r) {
 
 int cmdSurvey(const SurveyArgs& args, r2w::JsonSink* sink) {
   const auto t0 = std::chrono::steady_clock::now();
-  std::vector<r2w::TrackFixture> fx = r2w::loadFixture(args.fixture);
+  std::vector<r2w::TrackFixture> fx;
+  try {
+    fx = r2w::loadFixture(args.fixture);
+  } catch (const std::exception& e) {
+    if (sink) sink->fail(e.what());
+    std::cerr << "survey: " << e.what() << "\n";
+    return 2;
+  }
   std::vector<SurveyRow> rows(fx.size());
   std::atomic<int> next{0};
   int jobs = args.jobs;
@@ -3887,6 +3902,7 @@ int cmdSurvey(const SurveyArgs& args, r2w::JsonSink* sink) {
     std::vector<std::string> staleMsgs;
     const std::string staleErr = surveyStaleReport(args.out, fx, stale, staleMsgs);
     if (!staleErr.empty()) {
+      if (sink) sink->fail("cannot read back " + args.out + ": " + staleErr);
       std::cerr << "survey: cannot read back " << args.out << ": " << staleErr << "\n";
       return 2;
     }
@@ -3971,6 +3987,7 @@ int cmdSurvey(const SurveyArgs& args, r2w::JsonSink* sink) {
     if (!backup.empty())
       std::printf("survey: backed up %s -> %s\n", args.out.c_str(), backup.c_str());
     if (storeState == 2) {
+      if (sink) sink->fail("survey: " + err);
       std::cerr << "survey: " << err << "\n";
       return 2;
     }
@@ -4150,6 +4167,7 @@ int cmdPresets(const PresetsArgs& a, r2w::JsonSink* sink) {
 struct FixtureArgs {
   std::string fixture = "test/fixture/tracks.bin";
   std::string manifest = "test/fixture/manifest.json";
+  bool manifestSet = false;
   bool json = false;
 };
 
@@ -4207,7 +4225,13 @@ int cmdFixture(const FixtureArgs& a, r2w::JsonSink* sink) {
   // Manifest cross-check, when a manifest is available.
   bool manifestChecked = false;
   std::ifstream mf(a.manifest);
-  if (mf) {
+  if (!mf) {
+    if (a.manifestSet) {
+      if (sink) sink->fail("cannot open " + a.manifest);
+      std::cerr << "fixture: cannot open " << a.manifest << "\n";
+      return 2;
+    }
+  } else {
     manifestChecked = true;
     std::string text((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>());
     r2w::Json m;
@@ -6506,6 +6530,8 @@ int main(int argc, char** argv) {
   g_json = jsonRequested(argc, argv);
   try {
   if (cmd == "selftest") {
+    for (int i = 2; i < argc; i++)
+      if (std::string(argv[i]) != "--json") flagFail("unknown option " + std::string(argv[i]));
     r2w::JsonSink sink(g_json);
     return cmdSelftest(&sink);
   }
@@ -6582,7 +6608,7 @@ int main(int argc, char** argv) {
         return std::string(argv[++i]);
       };
       if (k == "--fixture") a.fixture = take();
-      else if (k == "--manifest") a.manifest = take();
+      else if (k == "--manifest") { a.manifest = take(); a.manifestSet = true; }
       else if (k == "--json") a.json = true;
       else flagFail("unknown option " + k);
     }
@@ -6632,7 +6658,11 @@ int main(int argc, char** argv) {
     if (a.url.empty() && a.attachPort == 0) flagFail("probe needs --url (or --attach <port>)");
     return cmdProbe(a);
   }
-  usage();
+  if (g_json) {
+    std::printf("{\"ok\":false,\"error\":\"unknown command: %s\"}\n", r2w::jsonEscape(cmd).c_str());
+  } else {
+    usage();
+  }
     return 2;
   } catch (const CliError& e) {
     std::cerr << e.msg << "\n";
