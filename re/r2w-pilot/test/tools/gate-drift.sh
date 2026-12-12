@@ -29,6 +29,8 @@
 #  11. the same reference at --jobs 1 and --jobs 8, whose reports must carry
 #      identical medians and maxima, so the gate does not depend on the thread
 #      count;
+#  12. the plan-invariants report at --jobs 1 and --jobs 8, which must be
+#      byte-identical, so the solved plan does not depend on the thread count;
 #  12. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit 1, so the checks above are proven to be
 #      able to fail;
@@ -517,6 +519,26 @@ PY
     ok "medians and maxima match at --jobs 1 and --jobs 8 ($result)"
   else
     fail "thread count" "$result"
+  fi
+
+  # Plan report determinism: the per-circuit plan-invariants report has no
+  # jobs or seconds field, so it can be compared byte for byte. It must not
+  # depend on the thread count, or a parallel run could differ from a serial one.
+  rc1=0
+  bash "$script_dir/plan-invariants.sh" --bin "$bin" --json --jobs 1 \
+    >"$tmp/plan-jobs1.json" 2>"$tmp/plan-jobs1.err" || rc1=$?
+  rc8=0
+  bash "$script_dir/plan-invariants.sh" --bin "$bin" --json --jobs 8 \
+    >"$tmp/plan-jobs8.json" 2>"$tmp/plan-jobs8.err" || rc8=$?
+  if [ "$rc1" -ne 0 ] || [ "$rc8" -ne 0 ]; then
+    fail "plan thread count" "plan-invariants exited $rc1 at --jobs 1 and $rc8 at --jobs 8"
+    tail -5 "$tmp/plan-jobs1.err" >&2
+    tail -5 "$tmp/plan-jobs8.err" >&2
+  elif cmp -s "$tmp/plan-jobs1.json" "$tmp/plan-jobs8.json"; then
+    ok "plan reports are byte-identical at --jobs 1 and --jobs 8"
+  else
+    fail "plan thread count" "plan-invariants report differs between --jobs 1 and --jobs 8"
+    diff "$tmp/plan-jobs1.json" "$tmp/plan-jobs8.json" | head -20 >&2
   fi
 
   # Liar: a fake binary that always exits 0 and prints "gate: PASS". This

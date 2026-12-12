@@ -67,6 +67,7 @@ fraction:
 ```sh
 ./test/tools/plan-invariants.sh          # human output, exit 0 on a full pass
 ./test/tools/plan-invariants.sh --json   # one JSON document on stdout
+./test/tools/plan-invariants.sh --json --jobs 8   # up to 8 circuits at a time
 ```
 
 Each `--json` result row carries the audit's worst-node numbers
@@ -119,7 +120,8 @@ narrower than twice the clearance, which only the corridor check must reject.
 Both build their reference from the same run, so the lap times match exactly and
 only that one check can fail. Then it runs five meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
-identical medians and maxima, the script itself, run with a fake binary that
+identical medians and maxima, the plan-invariants report must be byte-identical
+at `--jobs 1` and `--jobs 8`, the script itself, run with a fake binary that
 always exits 0 and prints `gate: PASS`, must exit non-zero, the checksum check
 must fail on a changed copy of the reference and of the fixture and name that
 file, and the report must state the gate limits of 0.1 ms median and 1 ms max,

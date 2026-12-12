@@ -10,7 +10,8 @@
 # that agrees with the lap's utilisation fraction.
 #
 #   test/tools/plan-invariants.sh [--bin build/r2w_pilot] \
-#                                 [--fixture test/fixture/tracks.bin] [--json]
+#                                 [--fixture test/fixture/tracks.bin] [--json] \
+#                                 [--jobs N]
 #
 # Tolerances: speed and grip are the solver's own caps, so they are checked to
 # 1e-6; braking allows 1e-3 because it is a discrete forward difference. The
@@ -25,20 +26,26 @@
 # compare two runs (the Linux g++ build and the MSVC binary that ships) node by
 # node. The exit code is 0 on a full pass, 1 on any failure, 2 on a usage or
 # setup error.
-set -euo pipefail
+#
+# --jobs N runs up to N circuits at a time. The report is assembled in circuit
+# order, so its bytes do not depend on the thread count: --jobs 1 and --jobs 8
+# produce the same document.
+set -uo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pilot=$(cd "$script_dir/../.." && pwd)
 bin=$pilot/build/r2w_pilot
 fixture=test/fixture/tracks.bin
 json=0
+jobs=1
 
 while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --fixture) fixture=$2; shift 2 ;;
     --json) json=1; shift ;;
-    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --jobs) jobs=$2; shift 2 ;;
+    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "plan-invariants: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -58,6 +65,13 @@ cd "$pilot"
 [ -f "$fixture" ] || die "no fixture at $fixture"
 python=$(command -v python3 || command -v python || true)
 [ -n "$python" ] || die "no python3 or python on PATH (needed to read the JSON document)"
+
+# Validate --jobs up front, the same way intArg does in the binary.
+case "$jobs" in
+  ''|*[!0-9]*) die "--jobs must be a positive integer" ;;
+esac
+[ "$jobs" -ge 1 ] || die "--jobs must be at least 1"
+[ "$jobs" -le 1024 ] || die "--jobs must be at most 1024"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-plan-invariants.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -79,21 +93,13 @@ fi
 
 echo "plan-invariants: $count circuits" >&3
 
-failed=0
-results_file=$tmp/results.jsonl
-: > "$results_file"
-
-for id in $ids; do
-  doc=$tmp/$id.json
-  err=$tmp/$id.err
-  rc=0
-  "$bin" drive --plan --fixture "$fixture" --track "$id" --json >"$doc" 2>"$err" || rc=$?
-
-  # Report one line per circuit: `ok<TAB>summary` or `fail<TAB>problems`.
-  verdict=$("$python" - "$doc" "$err" "$rc" <<'PY'
+# Per-circuit checker: reads the drive document and prints one tab-separated
+# verdict line: status, detail, audit-numbers JSON, nodes JSON. Kept in a file so
+# the worker processes can share it.
+cat > "$tmp/check.py" <<'PY'
 import json, math, os, sys
 
-doc, err, rc = sys.argv[1], sys.argv[2], int(sys.argv[3])
+doc, err, rc, track = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 
 
 def fail(why):
@@ -145,8 +151,6 @@ if util_cap > 1.0 + 1e-9:
     fail("utilCap %.6f above full grip" % util_cap)
 if max_util > 1.0 + 1e-6:
     fail("grip %.6f above full grip" % max_util)
-# Per node, against that node's own cap: the flick window lifts the cap on one
-# stretch, so a node outside it cannot be excused by the lap-wide figure.
 util_frac = num("maxUtilFrac")
 node_util = num("worstNodeUtil")
 node_cap = num("worstNodeCap")
@@ -157,8 +161,6 @@ if not isinstance(audit.get("worstNode"), int) or audit["worstNode"] < 0:
     fail("worstNode %r is not a node index" % (audit.get("worstNode"),))
 if node_cap <= 0:
     fail("worstNodeCap %.6f is not positive" % node_cap)
-# The named worst node must be the node that set the lap fraction: the sweep
-# and plan-parity both report these numbers, so they cannot disagree.
 node_frac = node_util / max(1e-9, node_cap)
 if abs(node_frac - util_frac) > 1e-5:
     fail("worst node %.6f/%.6f is %.6f of its cap but maxUtilFrac is %.6f"
@@ -190,9 +192,6 @@ if boost_nodes == 0 and (boost_seconds > 0 or boost_uses > 0):
 if boost_nodes > 0 and (boost_seconds <= 0 or boost_uses < 1):
     fail("%d boost node(s) with no timed use" % boost_nodes)
 
-# The per-node plan: the arrays plan-parity compares node by node, and a
-# digest of the same values. A row that reaches here carries the whole solved
-# plan, so the report itself is the evidence for the comparison.
 pn = d.get("nodes")
 if not isinstance(pn, dict):
     fail("no per-node plan block in the document")
@@ -210,11 +209,6 @@ for key in ("v", "offset", "steer", "throttle"):
         if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
             fail("nodes.%s has a value that is not finite" % key)
 
-# The third tab field is the machine-readable part: the numbers plan-parity
-# compares between the Linux and Windows sweeps. The standing lap time is the
-# drift-sensitive one: the grip fractions often sit exactly at a cap, so a slow
-# solver difference can leave them equal and still change the plan. The fourth
-# field is the per-node plan itself, in the same order.
 print("ok\tgrip worst node %.4f/%.2f (lap max %.4f/%.2f), speed %.4f of cap, "
       "braking %.4f of limit, boost %d node(s), lap %.4f s\t%s\t%s"
       % (node_util, node_cap, max_util, util_cap, speed, brake, boost_nodes,
@@ -228,10 +222,35 @@ print("ok\tgrip worst node %.4f/%.2f (lap max %.4f/%.2f), speed %.4f of cap, "
                      "throttle": pn["throttle"]},
                     sort_keys=True, separators=(",", ":"))))
 PY
-) || verdict="fail	checker failed"
 
+# Worker: solve one circuit and run the checker, writing verdict to a per-id file.
+cat > "$tmp/worker.sh" <<'SH'
+#!/usr/bin/env bash
+id=$1
+bin=$2; fixture=$3; tmp=$4; python=$5
+doc=$tmp/raw.$id
+err=$tmp/err.$id
+rc=0
+"$bin" drive --plan --fixture "$fixture" --track "$id" --json >"$doc" 2>"$err" || rc=$?
+verdict=$("$python" "$tmp/check.py" "$doc" "$err" "$rc" "$id" 2>/dev/null)
+if [ -z "$verdict" ]; then verdict="fail	checker failed"; fi
+printf '%s\n' "$verdict" > "$tmp/verdict.$id"
+SH
+chmod +x "$tmp/worker.sh" 2>/dev/null || true
+
+failed=0
+results_file=$tmp/results.jsonl
+: > "$results_file"
+
+# Launch workers with xargs -P so at most $jobs circuits run at once. Per-id
+# output files keep the report assembly below independent of completion order.
+printf '%s\n' $ids > "$tmp/ids.txt"
+xargs -P "$jobs" -I {} "$tmp/worker.sh" {} "$bin" "$fixture" "$tmp" "$python" \
+  < "$tmp/ids.txt"
+
+for id in $ids; do
+  verdict=$(cat "$tmp/verdict.$id" 2>/dev/null)
   tab=$'\t'
-  nodes=
   IFS=$tab read -r status detail numbers nodes <<<"$verdict" || true
   if [ -z "$status" ]; then status=fail; detail='checker produced no verdict'; fi
 
