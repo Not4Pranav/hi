@@ -73,8 +73,10 @@ if [ "$rc" -ne 0 ]; then
   # Surface the tool output in the run annotations, since the step log is
   # not readable without admin rights.
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    detail=$(tr '\n' ' ' < "$out" | cut -c1-300)
-    echo "::error title=static-crt::$msg -- $detail"
+    while IFS= read -r line; do
+    [ -n "$line" ] && echo "::warning title=static-crt::$line"
+  done < "$out"
+  echo "::error title=static-crt::$msg"
   fi
   exit 2
 fi
