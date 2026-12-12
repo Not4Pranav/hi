@@ -32,14 +32,14 @@
 #  12. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit 1, so the checks above are proven to be
 #      able to fail;
-#  13. the pin check against a changed copy of the reference and of the fixture,
-#      which must exit non-zero and name the file, so the pin is proven to fail
-#      on a file that changed without a new checksums.sha256;
+#  13. the pin check against a changed copy of the reference, fixture and
+#      manifest, which must exit non-zero and name the file, so the pin is proven
+#      to fail on a file that changed without a new checksums.sha256;
 #  14. the gate limits in that run's report, which must be exactly 0.0001 s
 #      median and 0.001 s max, so a widened gate cannot pass this script.
 #
-# Before any of that it checks the committed reference and fixture against
-# test/fixture/checksums.sha256, so a regenerated reference still passes only
+# Before any of that it checks the committed reference, fixture and manifest
+# against test/fixture/checksums.sha256, so a regenerated file still passes only
 # when its hash is updated in the same change.
 #   test/tools/gate-drift.sh [--bin build/r2w_pilot] [--laps <file>]
 #
@@ -533,18 +533,19 @@ PY
   fi
 
   # Pin self-check: the pin check before the control run would prove nothing if
-  # it passed a changed file. Copy the committed pair into a temp root, change
+  # it passed a changed file. Copy the committed three into a temp root, change
   # one copy at a time, and require the pin check to fail and name that file.
-  for kind in reference fixture; do
+  for kind in reference fixture manifest; do
     probe=$tmp/pin-$kind
     mkdir -p "$probe"
     cp "$fixture" "$probe/tracks.bin"
     cp "$laps" "$probe/perfect-laps.json"
+    cp "$pilot/test/fixture/manifest.json" "$probe/manifest.json"
     if [ "$kind" = reference ]; then
       # A real change: the reference with one lap time moved by 50 ms.
       cp "$tmp/one-lap.json" "$probe/perfect-laps.json"
       changed_file=perfect-laps.json
-    else
+    elif [ "$kind" = fixture ]; then
       # Any byte change breaks the hash, so flip the last fixture byte.
       "$python" - "$probe/tracks.bin" <<'PY'
 import sys
@@ -555,6 +556,17 @@ with open(sys.argv[1], "wb") as f:
     f.write(data)
 PY
       changed_file=tracks.bin
+    else
+      # A real change: the manifest now claims one track fewer.
+      "$python" - "$probe/manifest.json" <<'PY'
+import sys
+p = sys.argv[1]
+with open(p, encoding="utf-8") as f:
+    s = f.read()
+with open(p, "w", encoding="utf-8", newline="\n") as f:
+    f.write(s.replace('"tracks": 58', '"tracks": 57', 1))
+PY
+      changed_file=manifest.json
     fi
     rc=0
     result=$(check_pin "$probe" 2>&1) || rc=$?

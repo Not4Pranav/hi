@@ -36,8 +36,9 @@ the preset store and its failure paths, with no fixture and no browser:
 
 JSON contract — every offline command that accepts `--json` must exit 0,
 write exactly one parseable document to stdout, and report `"ok": true`. A
-command that fails, or reports a problem, fails the contract. This is what CI
-runs:
+command that fails, or reports a problem, fails the contract. The `fixture`
+document must also report 58 tracks and the fixture digest
+`c9fd976fac883c45` from the pinned manifest. This is what CI runs:
 
 ```sh
 ./test/tools/json-contract.sh
@@ -97,9 +98,9 @@ two digests under `digests`.
 
 Gate self-check — proves the `verify` gate fails on drift instead of only
 passing a matching reference. It runs `verify` against the committed reference,
-which must exit 0 and print `gate: PASS`. First it hashes the committed reference and fixture and compares them with
-`test/fixture/checksums.sha256`, so a regenerated file fails the script until
-its hash is updated on purpose. Then it runs five changed copies: one
+which must exit 0 and print `gate: PASS`. First it hashes the committed reference, fixture and manifest and compares them
+with `test/fixture/checksums.sha256`, so a regenerated or edited file fails the
+script until its hash is updated on purpose. Then it runs five changed copies: one
 flying lap time moved by 50 ms, which trips the 1 ms max gate; every flying
 lap time moved by 0.5 ms, which trips the 0.1 ms median gate while the worst
 case stays under the max gate; one circuit removed, so the reference no longer

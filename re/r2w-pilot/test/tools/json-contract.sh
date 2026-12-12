@@ -98,5 +98,25 @@ check survey "$bin" survey --fixture "$fixture" --out "$tmp/survey.txt" --diff -
 check drive-plan "$bin" drive --plan --track palmgrove-kart --json
 check replay "$bin" replay --trace "$trace" --json
 
+# The fixture document must also match the pinned manifest: 58 tracks, the
+# fixture digest and no manifest problems. check() already requires ok: true and
+# exit 0, so a tampered fixture or manifest fails here as well as at the pin.
+if [ -s "$tmp/fixture.out" ]; then
+  why=$("$python" - "$tmp/fixture.out" <<'PY' 2>&1
+import json, sys
+obj = json.load(open(sys.argv[1], encoding="utf-8"))
+want = {"tracks": 58, "digest": "c9fd976fac883c45", "manifestChecked": True, "ok": True}
+bad = [f"{k}={obj.get(k)!r}, want {v!r}" for k, v in want.items() if obj.get(k) != v]
+if bad:
+    raise SystemExit(", ".join(bad))
+PY
+) || true
+  if [ -n "$why" ]; then
+    fail "fixture numbers" "${why}"
+  else
+    ok "fixture reports 58 tracks, ok: true and digest c9fd976fac883c45"
+  fi
+fi
+
 echo "json-contract: $passed passed, $failed failed" >&2
 [ "$failed" -eq 0 ]
