@@ -4,10 +4,16 @@ on:
   push:
     paths:
       - 're/r2w-pilot/**'
+      # The path guard needs to run when one of the forbidden paths is added,
+      # even though the rest of the workflow has nothing to do with it.
+      - 're/rare2win/**'
+      - '**/.browsers/**'
       - '.github/workflows/reserve-sweep.yml'
   pull_request:
     paths:
       - 're/r2w-pilot/**'
+      - 're/rare2win/**'
+      - '**/.browsers/**'
       - '.github/workflows/reserve-sweep.yml'
   workflow_dispatch:
 
@@ -324,6 +330,21 @@ jobs:
           --windows windows-report/plan-invariants.json --tol 1e-4 --lap-tol 1e-3
           --node-tol 1e-5
           --summary "$GITHUB_STEP_SUMMARY"
+
+  path-guard:
+    # .browsers/ is a ~400 MB Chrome download and rare2win/ is the untracked JS
+    # reference the port was made from. Neither belongs in a commit, so this job
+    # fails when either one is tracked. tracked-paths.sh also commits a copy of
+    # each forbidden path in a throwaway repo and requires the check to reject
+    # it, so a check that silently passes everything fails the run too.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: No forbidden path is tracked
+        run: bash test/tools/tracked-paths.sh
 
   browser-stub:
     # The live layer -- Chrome launch, CDP attach, agent injection, the session

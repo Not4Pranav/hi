@@ -197,7 +197,12 @@ their worst-node numbers differ by more than 1e-4, their lap times by more than
 compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/tools/stub-smoke.sh`: `cdp-selftest`, `map` and a short `drive` against
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
-compiled and exercised. These need
+compiled and exercised. A `path-guard` job runs `test/tools/tracked-paths.sh`,
+which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
+untracked JS reference) is tracked anywhere in the tree, so those files cannot
+land in a commit. That script first proves it can fail: it commits each
+forbidden path in a throwaway repo and requires the check to reject it, and a
+clean throwaway repo must still pass. These need
 `build/r2w_pilot` and `test/fixture/tracks.bin` (both built or committed here);
 they need no Chrome and no game session. Expect roughly 58 circuits at about a
 second each for each sweep.
