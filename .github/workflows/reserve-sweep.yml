@@ -101,6 +101,13 @@ jobs:
         # this build's solver is held to the same limits instead of only being
         # compiled.
         run: ./test/tools/plan-invariants.sh --bin build-cmake/r2w_pilot
+      - name: Verify against the JS reference (CMake build)
+        # The same committed reference and the same 0.1 ms / 1 ms gate as the
+        # other jobs, on the CMake binary, so a CMake-only solver difference
+        # fails here instead of passing silently.
+        run: >-
+          ./build-cmake/r2w_pilot verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++
