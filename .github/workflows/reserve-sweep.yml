@@ -128,8 +128,12 @@ jobs:
     # AddressSanitizer and UndefinedBehaviorSanitizer catch a bad read or write,
     # a leak and undefined behaviour that an optimised build runs past without a
     # symptom. The selftest, the JSON contract and verify all run here, so the
-    # solver and the gate are exercised under the sanitizers too. verify is the
-    # long one: it solves every circuit in the fixture several times.
+    # solver and the gate are exercised under the sanitizers too. The plan sweep
+    # and the stub smoke run here as well: they are the two paths that touch the
+    # most memory, one solving every circuit and one running Chrome, so a bad
+    # read or write there fails this job instead of only the optimised build.
+    # verify is the long one: it solves every circuit in the fixture several
+    # times.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -164,6 +168,17 @@ jobs:
         # are logic checks the normal build already runs, so they are skipped
         # here to keep this job short.
         run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
+      - name: Plan invariant sweep (sanitizer build)
+        # The same sweep as the reserve-sweep job, on the sanitizer binary. The
+        # solved per-node arrays and their digest are the largest structures the
+        # solver builds, so an out-of-bounds read or a use of uninitialised
+        # memory there fails here even when the optimised build loses it.
+        run: ./test/tools/plan-invariants.sh
+      - name: Stub session (sanitizer build)
+        # The live layer -- Chrome launch, CDP attach, the session dump, map and
+        # a 3 s drive -- on the sanitizer binary, so a bad read or write in the
+        # browser path fails here as well as in the browser-stub job.
+        run: bash test/tools/stub-smoke.sh
 
   thread-sanitizer:
     # verify solves the circuits on a pool of threads. AddressSanitizer does not
