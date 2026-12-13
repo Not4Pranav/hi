@@ -23,8 +23,9 @@ build.bat                  :: -> build\r2w_pilot.exe
 A CMake project is also provided (`cmake -B build-cmake && cmake --build build-cmake`).
 `build.bat` and the CMake MSVC path are the only supported ways to produce the
 shipped Windows binary. CI builds the CMake project on both platforms and runs
-`selftest` from each CMake binary, so its source list and flags cannot drift
-from the other builds without a red run. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
+`selftest` from each CMake binary, plus the JSON contract and the plan-invariant
+sweep on the Linux one, so its source list and flags cannot drift from the
+other builds without a red run. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
 sets it to `/WX`), and forces `/utf-8` plus `_CRT_SECURE_NO_WARNINGS`.
 
 ## Offline checks
@@ -202,8 +203,9 @@ compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/tools/stub-smoke.sh`: `cdp-selftest`, `map` and a short `drive` against
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
 compiled and exercised. A `cmake-linux` job configures the same CMake project with g++ and
-`-Werror`, builds it and runs `selftest` from the CMake binary, so the Linux
-CMake branch is compiled and tested too. A `path-guard` job runs
+`-Werror`, builds it and runs `selftest`, the JSON contract and the
+plan-invariant sweep from the CMake binary, so the Linux CMake branch is
+compiled and tested beyond selftest. A `path-guard` job runs
 `test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot

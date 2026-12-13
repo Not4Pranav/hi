@@ -91,6 +91,16 @@ jobs:
         run: cmake --build build-cmake --config Release
       - name: Self-test (CMake build)
         run: ./build-cmake/r2w_pilot selftest
+      - name: JSON contract (CMake build)
+        # The contract, not only selftest, on the CMake binary: every --json
+        # command on this build must still exit 0 and write one document that
+        # says ok, so a CMake-only flag difference fails here.
+        run: ./test/tools/json-contract.sh --bin build-cmake/r2w_pilot
+      - name: Plan invariant sweep (CMake build)
+        # The same per-circuit audit as the other jobs, on the CMake binary, so
+        # this build's solver is held to the same limits instead of only being
+        # compiled.
+        run: ./test/tools/plan-invariants.sh --bin build-cmake/r2w_pilot
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++
