@@ -71,6 +71,27 @@ jobs:
         # still pass, so a checker that rejects everything fails too.
         run: bash test/tools/checker-drift.sh
 
+  cmake-linux:
+    # The CMake project is the documented way to build on any platform, and the
+    # Windows job compiles only its MSVC branch. Configure and build the g++
+    # branch here, so a source list, a warning flag or a link line that drifts
+    # from build.sh fails the run instead of being found by a user. selftest
+    # runs from the CMake binary, so the file CMake produced is the one tested.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        # Same warnings-as-errors as the g++ job, passed through CMake so a new
+        # warning in this build fails too.
+        run: cmake -B build-cmake -DCMAKE_CXX_FLAGS=-Werror
+      - name: Build
+        run: cmake --build build-cmake --config Release
+      - name: Self-test (CMake build)
+        run: ./build-cmake/r2w_pilot selftest
+
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++
     # build. `test/fixture/perfect-laps.json` is a committed, reduced copy of

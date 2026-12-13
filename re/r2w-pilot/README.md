@@ -20,9 +20,11 @@ Windows (MSVC x64, static CRT, no runtime dependencies):
 build.bat                  :: -> build\r2w_pilot.exe
 ```
 
-A CMake project is also provided (`cmake -B build && cmake --build build`).
+A CMake project is also provided (`cmake -B build-cmake && cmake --build build-cmake`).
 `build.bat` and the CMake MSVC path are the only supported ways to produce the
-shipped Windows binary. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
+shipped Windows binary. CI builds the CMake project on both platforms and runs
+`selftest` from each CMake binary, so its source list and flags cannot drift
+from the other builds without a red run. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
 sets it to `/WX`), and forces `/utf-8` plus `_CRT_SECURE_NO_WARNINGS`.
 
 ## Offline checks
@@ -191,7 +193,7 @@ builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
 JSON contract, `survey --diff`, `verify` against the same perfect laps with the
 same gate and job summary, and both sweeps against `build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
-rather than only reviewed, and uploads the exe as the `r2w-pilot-windows-x64`
+rather than only reviewed and runs `selftest` from that build, and uploads the exe as the `r2w-pilot-windows-x64`
 artifact plus its invariant report as `plan-invariants-windows`. A third job,
 `plan-parity`, fetches the Linux and Windows invariant reports and fails when
 their worst-node numbers differ by more than 1e-4, their lap times by more than
@@ -199,7 +201,10 @@ their worst-node numbers differ by more than 1e-4, their lap times by more than
 compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/tools/stub-smoke.sh`: `cdp-selftest`, `map` and a short `drive` against
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
-compiled and exercised. A `path-guard` job runs `test/tools/tracked-paths.sh`,
+compiled and exercised. A `cmake-linux` job configures the same CMake project with g++ and
+`-Werror`, builds it and runs `selftest` from the CMake binary, so the Linux
+CMake branch is compiled and tested too. A `path-guard` job runs
+`test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot
 land in a commit. That script first proves it can fail: it commits each
