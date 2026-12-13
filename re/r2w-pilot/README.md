@@ -118,15 +118,17 @@ the reference: the plan solved at 1.2 of the lateral grip (`--lat-util 1.2`),
 which only the flying grip check must reject, and a copy whose tracks are
 narrower than twice the clearance, which only the corridor check must reject.
 Both build their reference from the same run, so the lap times match exactly and
-only that one check can fail. Then it runs five meta-checks on the checker: one lap moved by 0.02 ms
+only that one check can fail. Then it runs the meta-checks on the checker: one lap moved by 0.02 ms
 must still pass, the same reference at `--jobs 1` and `--jobs 8` must report
 identical medians and maxima, the plan-invariants report must be byte-identical
-at `--jobs 1` and `--jobs 8`, the script itself, run with a fake binary that
+at `--jobs 1` and `--jobs 8` and on a second run at `--jobs 8`, the verify
+report must match on a second run at `--jobs 8` in every field but the elapsed
+seconds, the script itself, run with a fake binary that
 always exits 0 and prints `gate: PASS`, must exit non-zero, the checksum check
 must fail on a changed copy of the reference and of the fixture and name that
 file, and the report must state the gate limits of 0.1 ms median and 1 ms max,
 so a widened gate cannot pass. That proves the gate is not too tight, does not
-depend on the thread count, and that these checks can fail:
+depend on the thread count or on earlier runs, and that these checks can fail:
 
 ```sh
 ./test/tools/gate-drift.sh

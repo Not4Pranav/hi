@@ -22,7 +22,7 @@
 #   9. a fixture copy whose tracks are narrower than twice the clearance, with
 #      the same reference treatment, so only the corridor gate can reject it.
 #
-# Then it runs five meta-checks:
+# Then it runs these meta-checks:
 #
 #  10. a copy with one flying lap time moved by 0.02 ms, which must still exit 0
 #      and print "gate: PASS", so the gate is not too tight for rounding noise;
@@ -31,13 +31,16 @@
 #      count;
 #  12. the plan-invariants report at --jobs 1 and --jobs 8, which must be
 #      byte-identical, so the solved plan does not depend on the thread count;
-#  12. this script again, with a fake binary that always exits 0 and prints
+#  13. that same report twice at --jobs 8, which must also be byte-identical,
+#      and the verify report twice at --jobs 8, which must match in every field
+#      but the elapsed seconds, so one run cannot depend on what ran before it;
+#  14. this script again, with a fake binary that always exits 0 and prints
 #      "gate: PASS", which must exit 1, so the checks above are proven to be
 #      able to fail;
-#  13. the pin check against a changed copy of the reference, fixture and
+#  15. the pin check against a changed copy of the reference, fixture and
 #      manifest, which must exit non-zero and name the file, so the pin is proven
 #      to fail on a file that changed without a new checksums.sha256;
-#  14. the gate limits in that run's report, which must be exactly 0.0001 s
+#  16. the gate limits in that run's report, which must be exactly 0.0001 s
 #      median and 0.001 s max, so a widened gate cannot pass this script.
 #
 # Before any of that it checks the committed reference, fixture and manifest
@@ -59,7 +62,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --laps) laps=$2; shift 2 ;;
-    -h|--help) sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -453,7 +456,7 @@ else
   fail "tracks narrower than the clearance" "cannot write the narrow fixture copy"
 fi
 
-# The five meta-checks run only in the outer run. The liar run re-enters this
+# The meta-checks run only in the outer run. The liar run re-enters this
 # script with GATE_DRIFT_NO_META set, so it checks the drift cases and stops
 # instead of recursing.
 if [ -z "${GATE_DRIFT_NO_META:-}" ]; then
@@ -539,6 +542,48 @@ PY
   else
     fail "plan thread count" "plan-invariants report differs between --jobs 1 and --jobs 8"
     diff "$tmp/plan-jobs1.json" "$tmp/plan-jobs8.json" | head -20 >&2
+  fi
+
+  # Repeated runs: a second run at the same thread count must give the same
+  # bytes. The plan report is fully fixed, so it can be compared byte for byte.
+  # The verify report carries the elapsed seconds, so compare every other field.
+  rc=0
+  bash "$script_dir/plan-invariants.sh" --bin "$bin" --json --jobs 8 \
+    >"$tmp/plan-repeat.json" 2>"$tmp/plan-repeat.err" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "plan repeated run" "plan-invariants exited $rc on the second run"
+    tail -5 "$tmp/plan-repeat.err" >&2
+  elif cmp -s "$tmp/plan-jobs8.json" "$tmp/plan-repeat.json"; then
+    ok "plan reports are byte-identical on a repeated run"
+  else
+    fail "plan repeated run" "plan-invariants report differs between two runs at --jobs 8"
+    diff "$tmp/plan-jobs8.json" "$tmp/plan-repeat.json" | head -20 >&2
+  fi
+
+  rc=0
+  "$bin" verify --fixture "$fixture" --laps "$laps" --jobs 8 --out "$tmp/verify-repeat.json" \
+    >"$tmp/verify-repeat.out" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "verify repeated run" "verify exited $rc on the second run"
+    tail -5 "$tmp/verify-repeat.out" >&2
+  elif result=$("$python" - "$tmp/jobs8.json" "$tmp/verify-repeat.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    first = json.load(f)
+with open(sys.argv[2], encoding="utf-8") as f:
+    second = json.load(f)
+for d in (first, second):
+    d.pop("seconds", None)
+if first != second:
+    keys = sorted(k for k in set(first) | set(second) if first.get(k) != second.get(k))
+    raise SystemExit("fields differ: " + ", ".join(keys))
+print(f'{len(first["tracks"])} tracks, gate {first["gate"]}')
+PY
+  ); then
+    result=${result//$'\r'/}
+    ok "verify reports match on a repeated run, apart from the elapsed seconds ($result)"
+  else
+    fail "verify repeated run" "$result"
   fi
 
   # Liar: a fake binary that always exits 0 and prints "gate: PASS". This
