@@ -22,20 +22,26 @@
 # A last case proves the harness itself flags a wrong exit code, so the checks
 # above are not passing by accident.
 #
-#   test/tools/checker-drift.sh
+#   test/tools/checker-drift.sh [--bin build/r2w_pilot]
 #
 # No build is needed: the plan-invariants cases use a stand-in binary that
 # prints a chosen document, and the plan-parity cases use generated reports.
+# With --bin, the passing case also runs on that binary, so the plans it solves
+# for every circuit must pass the checker; the sanitizers job passes its own
+# build here. The path is resolved before the checker runs, so it can be given
+# from any directory.
 #
 # Exit 0 on a full pass, 1 on any failure, 2 on a usage or setup error.
 set -uo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pilot=$(cd "$script_dir/../.." && pwd)
+bin=
 
 while [ $# -gt 0 ]; do
   case $1 in
-    -h|--help) echo "usage: test/tools/checker-drift.sh"; exit 0 ;;
+    --bin) bin=$2; shift 2 ;;
+    -h|--help) echo "usage: test/tools/checker-drift.sh [--bin build/r2w_pilot]"; exit 0 ;;
     *) echo "checker-drift: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -202,6 +208,31 @@ pi_case not-json 1 notjson "not one JSON document"
 # The circuit list is read from the presets output, so a list that disagrees
 # with the coverage count must stop the sweep instead of checking fewer tracks.
 pi_case short-list 2 shortlist "enumerated 1 track ids but the fixture has 2 circuits"
+
+# The passing case on a real build. The stand-in documents above cannot show
+# that a build's own solved plan is accepted, so --bin runs the same checker on
+# every circuit that build solves. A build whose plan is fine, but whose
+# document the checker cannot read, fails here instead of passing silently.
+if [ -n "$bin" ]; then
+  case $bin in
+    /*) ;;
+    *) bin=$(cd "$(dirname "$bin")" 2>/dev/null && pwd)/$(basename "$bin") ;;
+  esac
+  if [ ! -f "$bin" ] || [ ! -x "$bin" ]; then
+    echo "checker-drift: no executable at $bin (run ./build.sh first)" >&2
+    exit 2
+  fi
+  rc=0
+  bash "$script_dir/plan-invariants.sh" --bin "$bin" >"$tmp/real-good.out" 2>&1 || rc=$?
+  passed=$(tr -d '\r' < "$tmp/real-good.out" \
+    | grep -E '^plan-invariants: [0-9]+/[0-9]+ circuits inside grip' | tail -1)
+  if [ "$rc" -eq 0 ] && [ -n "$passed" ]; then
+    ok "plan-invariants: the build's own plans pass (${passed#plan-invariants: })"
+  else
+    fail "plan-invariants: build's own plans" "exited $rc; expected 0 with the pass line"
+    [ -f "$tmp/real-good.out" ] && tail -10 "$tmp/real-good.out" >&2
+  fi
+fi
 
 # ---------------------------------------------------- plan-parity.sh cases
 # Two reports that must agree, then copies that differ in one field each.

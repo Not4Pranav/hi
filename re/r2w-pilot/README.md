@@ -151,12 +151,16 @@ missing circuit, a duplicate row, `ok: false`, a node array of the wrong length,
 a failed sweep, and a report that is not JSON. Each pair must exit 1 (2 for a
 setup error) and print the matching message. A digest difference with every node
 inside tolerance, a different worst-node index with the same numbers, and deltas
-inside the tolerances must all pass, so the parity check is not too tight. A
-last case proves the harness itself flags a wrong exit code:
+inside the tolerances must all pass, so the parity check is not too tight. A last case proves the harness itself flags a wrong exit code:
 
 ```sh
 ./test/tools/checker-drift.sh
+./test/tools/checker-drift.sh --bin build/r2w_pilot   # pass case on a real build
 ```
+
+With `--bin`, the passing case also runs on that binary: the plan it solves for
+every circuit must pass the checker, so a build whose own plan the checker
+cannot accept fails here. The stand-in cases need no build.
 
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
@@ -174,7 +178,9 @@ builds the same sources with ThreadSanitizer and runs `selftest`, the JSON contr
 plan-invariant sweep and `verify --jobs 8`, so a
 data race between the solver's worker threads fails the run. The first job and
 the `sanitizers` job both run `test/tools/checker-drift.sh`, so a plan checker
-that accepts bad input fails the run in both places. The `reference-verify` job runs
+that accepts bad input fails the run in both places. The `sanitizers` job passes
+`--bin build/r2w_pilot`, so the sanitizer build's own plans must pass the
+checker too. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The fixture carries a

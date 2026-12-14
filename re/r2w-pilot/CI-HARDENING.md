@@ -15,8 +15,9 @@ the next item starts.
    (`fd36351`). The job ran only `selftest` and `verify --jobs 8` before.
 6. Sanitizers job: run `reserve-sweep.sh` and `survey --diff` (`7e7ba03`).
    Neither ran under ASan or UBSan before.
-7. Sanitizers job: run `checker-drift.sh` (this commit). The plan checkers
-   are proven to reject bad input in that job too.
+7. Sanitizers job: run `checker-drift.sh --bin build/r2w_pilot` (this
+   commit). The plan checkers are proven to reject bad input in that job, and
+   the sanitizer build's own plans must still pass them.
 
 ## Open, in order
 

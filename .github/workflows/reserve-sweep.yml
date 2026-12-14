@@ -232,11 +232,11 @@ jobs:
         run: ./test/tools/plan-invariants.sh
       - name: Checker self-checks (sanitizer build)
         # checker-drift.sh feeds the plan checkers a bad plan and two reports
-        # that disagree, so a checker that accepts bad input fails the run. It
-        # runs here as well as in the reserve-sweep job, with the same sanitizer
-        # settings in the environment, so the checkers this job relies on are
-        # proven in this job instead of only in another one.
-        run: bash test/tools/checker-drift.sh
+        # that disagree, so a checker that accepts bad input fails the run. With
+        # --bin it also runs its passing case on this build, so the plans the
+        # sanitizer binary solves must pass the same checker, and not only a
+        # stand-in document.
+        run: bash test/tools/checker-drift.sh --bin build/r2w_pilot
       - name: Stub session (sanitizer build)
         # The live layer -- Chrome launch, CDP attach, the session dump, map and
         # a 3 s drive -- on the sanitizer binary, so a bad read or write in the
