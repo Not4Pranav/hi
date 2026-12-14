@@ -171,10 +171,12 @@ jobs:
     # AddressSanitizer and UndefinedBehaviorSanitizer catch a bad read or write,
     # a leak and undefined behaviour that an optimised build runs past without a
     # symptom. The selftest, the JSON contract and verify all run here, so the
-    # solver and the gate are exercised under the sanitizers too. The plan sweep
-    # and the stub smoke run here as well: they are the two paths that touch the
-    # most memory, one solving every circuit and one running Chrome, so a bad
-    # read or write there fails this job instead of only the optimised build.
+    # solver and the gate are exercised under the sanitizers too. The reserve
+    # sweep, the preset survey, the plan sweep and the stub smoke run here as
+    # well: they touch the most memory, one clamping every braking limit, one
+    # reading every preset row, one solving every circuit and one running
+    # Chrome, so a bad read or write there fails this job instead of only the
+    # optimised build.
     # verify is the long one: it solves every circuit in the fixture several
     # times.
     runs-on: ubuntu-latest
@@ -198,6 +200,17 @@ jobs:
         run: ./build/r2w_pilot selftest
       - name: JSON contract
         run: ./test/tools/json-contract.sh
+      - name: Reserve clamp sweep (sanitizer build)
+        # The same clamp sweep as the reserve-sweep job, on the sanitizer binary,
+        # so a bad read or write while braking limits are clamped fails here.
+        run: ./test/tools/reserve-sweep.sh
+      - name: Preset store is not stale (sanitizer build)
+        # The survey that derives each preset row, on the sanitizer binary. It
+        # reads the whole fixture and every preset row, so an out-of-bounds read
+        # or a leak there fails here instead of only on the optimised build.
+        run: >-
+          ./build/r2w_pilot survey --fixture test/fixture/tracks.bin
+          --out presets/presets.txt --diff
       - name: Verify against the JS reference perfect laps
         # The same committed reference and the same 0.1 ms / 1 ms gate as the
         # normal build, so a build-dependent bug fails here as well.

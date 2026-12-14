@@ -162,11 +162,13 @@ CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
-the JSON contract, `verify`, the drift cases of `gate-drift.sh`, the plan-invariant
-sweep and `stub-smoke.sh`, so a bad read or write, a leak, undefined behaviour or
-a rejection path that only shows up under the sanitizers fails the run instead of
-passing silently. The sweep and the stub smoke are the two paths that touch the
-most memory, so they run under the sanitizers too. A `thread-sanitizer` job
+the JSON contract, the reserve sweep, `survey --diff` against
+`presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
+plan-invariant sweep and `stub-smoke.sh`, so a bad read or write, a leak,
+undefined behaviour or a rejection path that only shows up under the sanitizers
+fails the run instead of passing silently. The two sweeps, the preset survey and
+the stub smoke are the paths that touch the most memory, so they run under the
+sanitizers too. A `thread-sanitizer` job
 builds the same sources with ThreadSanitizer and runs `selftest`, the JSON contract, the
 plan-invariant sweep and `verify --jobs 8`, so a
 data race between the solver's worker threads fails the run. The first job also

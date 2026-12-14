@@ -12,16 +12,16 @@ the next item starts.
 3. Run `verify` against the JS reference laps on the CMake binary (`95a638d`).
 4. Run `gate-drift.sh` on the CMake binary, so its gate is proven (`4affe55`).
 5. ThreadSanitizer job: run the JSON contract and the plan-invariant sweep
-   (this commit). The job ran only `selftest` and `verify --jobs 8` before.
+   (`fd36351`). The job ran only `selftest` and `verify --jobs 8` before.
+6. Sanitizers job: run `reserve-sweep.sh` and `survey --diff` (this commit).
+   Neither ran under ASan or UBSan before.
 
 ## Open, in order
 
-1. Sanitizers job: run `reserve-sweep.sh` and `survey --diff`. Neither runs
-   under ASan or UBSan today.
-2. Sanitizers job: run `checker-drift.sh`. The plan checkers are not run under
+1. Sanitizers job: run `checker-drift.sh`. The plan checkers are not run under
    the sanitizers yet.
-3. Guard the CMake source list: add a check that fails when the file list in
+2. Guard the CMake source list: add a check that fails when the file list in
    `CMakeLists.txt` differs from the list in `build.sh`, so a new source file
    cannot be built by one path and missed by the other.
-4. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
+3. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
    the browser path is exercised on the CMake binary too.
