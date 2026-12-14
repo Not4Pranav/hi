@@ -108,6 +108,11 @@ jobs:
         run: >-
           ./build-cmake/r2w_pilot verify --fixture test/fixture/tracks.bin
           --laps test/fixture/perfect-laps.json
+      - name: Gate catches a changed lap time (CMake build)
+        # verify passing is not enough: the gate must reject drift on this
+        # binary too. The same cases as the other jobs run here, on the CMake
+        # binary, so a CMake-only build that always passes the gate fails.
+        run: bash test/tools/gate-drift.sh --bin build-cmake/r2w_pilot
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++
