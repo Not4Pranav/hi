@@ -247,6 +247,14 @@ jobs:
         run: CXXFLAGS="-O1 -g -fsanitize=thread -fno-omit-frame-pointer -Werror" ./build.sh
       - name: Self-test
         run: ./build/r2w_pilot selftest
+      - name: JSON contract (ThreadSanitizer build)
+        # Every --json command on this build, so a race in the reporting path
+        # fails here and not only on the optimised binary.
+        run: ./test/tools/json-contract.sh
+      - name: Plan invariant sweep (ThreadSanitizer build)
+        # The per-circuit audit on this build, so a race between the solver's
+        # workers that breaks a plan limit fails here.
+        run: ./test/tools/plan-invariants.sh
       - name: Verify against the JS reference perfect laps (8 workers)
         # The same committed reference and the same 0.1 ms / 1 ms gate as the
         # normal build, so a race that corrupts a shared result fails here.
