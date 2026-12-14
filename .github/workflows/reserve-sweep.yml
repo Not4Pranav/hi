@@ -224,18 +224,13 @@ jobs:
         # are logic checks the normal build already runs, so they are skipped
         # here to keep this job short.
         run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
-      - name: Plan invariant sweep (sanitizer build)
-        # The same sweep as the reserve-sweep job, on the sanitizer binary. The
-        # solved per-node arrays and their digest are the largest structures the
-        # solver builds, so an out-of-bounds read or a use of uninitialised
-        # memory there fails here even when the optimised build loses it.
-        run: ./test/tools/plan-invariants.sh
       - name: Checker self-checks (sanitizer build)
         # checker-drift.sh feeds the plan checkers a bad plan and two reports
         # that disagree, so a checker that accepts bad input fails the run. With
         # --bin it also runs its passing case on this build, so the plans the
         # sanitizer binary solves must pass the same checker, and not only a
-        # stand-in document.
+        # stand-in document. That passing case is the plan-invariant sweep on
+        # this build, so the sweep runs once here instead of twice.
         run: bash test/tools/checker-drift.sh --bin build/r2w_pilot
       - name: Stub session (sanitizer build)
         # The live layer -- Chrome launch, CDP attach, the session dump, map and

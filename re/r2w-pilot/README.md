@@ -168,8 +168,8 @@ run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the sa
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
 the JSON contract, the reserve sweep, `survey --diff` against
 `presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
-plan-invariant sweep, the checker self-checks of `checker-drift.sh` and
-`stub-smoke.sh`, so a bad read or write, a leak,
+checker self-checks of `checker-drift.sh` (which also run the plan-invariant
+sweep) and `stub-smoke.sh`, so a bad read or write, a leak,
 undefined behaviour or a rejection path that only shows up under the sanitizers
 fails the run instead of passing silently. The two sweeps, the preset survey and
 the stub smoke are the paths that touch the most memory, so they run under the
