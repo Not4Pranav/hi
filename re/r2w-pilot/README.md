@@ -164,16 +164,17 @@ run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the sa
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
 the JSON contract, the reserve sweep, `survey --diff` against
 `presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
-plan-invariant sweep and `stub-smoke.sh`, so a bad read or write, a leak,
+plan-invariant sweep, the checker self-checks of `checker-drift.sh` and
+`stub-smoke.sh`, so a bad read or write, a leak,
 undefined behaviour or a rejection path that only shows up under the sanitizers
 fails the run instead of passing silently. The two sweeps, the preset survey and
 the stub smoke are the paths that touch the most memory, so they run under the
 sanitizers too. A `thread-sanitizer` job
 builds the same sources with ThreadSanitizer and runs `selftest`, the JSON contract, the
 plan-invariant sweep and `verify --jobs 8`, so a
-data race between the solver's worker threads fails the run. The first job also
-runs `test/tools/checker-drift.sh`, so a plan checker that accepts bad input
-fails the run. The `reference-verify` job runs
+data race between the solver's worker threads fails the run. The first job and
+the `sanitizers` job both run `test/tools/checker-drift.sh`, so a plan checker
+that accepts bad input fails the run in both places. The `reference-verify` job runs
 `verify` against the committed `test/fixture/perfect-laps.json`, so the C++ port
 is checked against the JS reference and not only g++ against MSVC; its
 `--summary` max-delta table lands on the run page. The fixture carries a
