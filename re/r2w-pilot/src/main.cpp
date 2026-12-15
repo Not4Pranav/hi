@@ -6267,70 +6267,115 @@ int cmdReplay(const ReplayArgs& a, r2w::JsonSink* sink = nullptr) {
     if (!v || v->type != r2w::Json::ARR) return false;
     out.clear();
     out.reserve(v->array.size());
-    for (const auto& e : v->array) out.push_back(e.numOr(0));
+    for (const auto& e : v->array) {
+      if (e.type != r2w::Json::NUM || !std::isfinite(e.number)) return false;
+      out.push_back(e.number);
+    }
     return true;
+  };
+  const auto inRange = [](double v, double lo, double hi) {
+    return std::isfinite(v) && v >= lo && v <= hi;
   };
 
   const std::string trackId = str("track");
   if (trackId.empty()) return fail("trace has no track id");
   r2w::Track track;
   track.id = trackId;
-  track.n = static_cast<int>(num("n", 0));
+  const r2w::Json* nJ = t.get("n");
+  if (!nJ || nJ->type != r2w::Json::NUM || !std::isfinite(nJ->number) || nJ->number < 3 ||
+      nJ->number > 1000000 || std::floor(nJ->number) != nJ->number)
+    return fail("trace has no valid node count");
+  track.n = static_cast<int>(nJ->number);
   track.ds = num("ds", 0);
   track.length = num("length", 0);
+  if (!inRange(track.ds, 1e-6, 1e5) || !inRange(track.length, 1e-3, 1e7))
+    return fail("trace geometry has no valid spacing or length");
   const r2w::Json* geo = t.get("geometry");
+  if (!geo || geo->type != r2w::Json::OBJ)
+    return fail("trace has no geometry (x/y/width/kappa)");
   if (!arr(geo, "x", track.x) || !arr(geo, "y", track.y) || !arr(geo, "width", track.width) ||
       !arr(geo, "kappa", track.kappa))
     return fail("trace has no geometry (x/y/width/kappa)");
-  if (track.n <= 0 || static_cast<int>(track.x.size()) != track.n ||
+  if (static_cast<int>(track.x.size()) != track.n ||
+      static_cast<int>(track.y.size()) != track.n ||
       static_cast<int>(track.width.size()) != track.n ||
       static_cast<int>(track.kappa.size()) != track.n)
     return fail("trace geometry node count mismatch");
+  for (int i = 0; i < track.n; i++) {
+    if (!inRange(track.x[i], -1e7, 1e7) || !inRange(track.y[i], -1e7, 1e7) ||
+        !inRange(track.width[i], 1e-6, 1e5) || !inRange(track.kappa[i], -1e4, 1e4))
+      return fail("trace geometry value is out of range");
+  }
 
   const r2w::Json* carJ = t.get("car");
   const r2w::Json* surfJ = t.get("surface");
-  if (!carJ || !surfJ) return fail("trace has no car/surface constants");
+  if (!carJ || carJ->type != r2w::Json::OBJ || !surfJ || surfJ->type != r2w::Json::OBJ)
+    return fail("trace has no car/surface constants");
   GripState g;
   g.car.id = trackId;
   auto carNum = [&](const char* k, double& dst) {
     const r2w::Json* v = carJ->get(k);
-    if (v && v->type == r2w::Json::NUM) dst = v->number;
+    if (!v || v->type != r2w::Json::NUM || !std::isfinite(v->number)) return false;
+    dst = v->number;
+    return true;
   };
-  carNum("topSpeed", g.car.topSpeed);
-  carNum("launchAccel", g.car.launchAccel);
-  carNum("brakeDecel", g.car.brakeDecel);
-  carNum("maxSteerDeg", g.car.maxSteerDeg);
-  carNum("latGrip", g.car.latGrip);
-  carNum("dirtGrip", g.car.dirtGrip);
-  carNum("accelFadeStart", g.car.accelFadeStart);
-  carNum("boostDuration", g.car.boostDuration);
+  if (!carNum("topSpeed", g.car.topSpeed) || !carNum("launchAccel", g.car.launchAccel) ||
+      !carNum("brakeDecel", g.car.brakeDecel) || !carNum("maxSteerDeg", g.car.maxSteerDeg) ||
+      !carNum("latGrip", g.car.latGrip) || !carNum("dirtGrip", g.car.dirtGrip) ||
+      !carNum("accelFadeStart", g.car.accelFadeStart) ||
+      !carNum("boostDuration", g.car.boostDuration))
+    return fail("trace car constants are incomplete");
+  if (!inRange(g.car.topSpeed, 1e-6, 1000) || !inRange(g.car.launchAccel, 1e-6, 1000) ||
+      !inRange(g.car.brakeDecel, 1e-6, 1000) || !inRange(g.car.maxSteerDeg, 1e-6, 720) ||
+      !inRange(g.car.latGrip, 1e-6, 1000) || !inRange(g.car.dirtGrip, 0, 1000) ||
+      !(g.car.accelFadeStart >= 0 && g.car.accelFadeStart < 1) ||
+      !inRange(g.car.boostDuration, 0, 1000))
+    return fail("trace car constants are out of range");
   g.surf.name = str("surfaceName");
   auto surfNum = [&](const char* k, double& dst) {
     const r2w::Json* v = surfJ->get(k);
-    if (v && v->type == r2w::Json::NUM) dst = v->number;
+    if (!v || v->type != r2w::Json::NUM || !std::isfinite(v->number)) return false;
+    dst = v->number;
+    return true;
   };
-  surfNum("grip", g.surf.grip);
-  surfNum("drag", g.surf.drag);
-  surfNum("topMul", g.surf.topMul);
+  if (!surfNum("grip", g.surf.grip) || !surfNum("drag", g.surf.drag) ||
+      !surfNum("topMul", g.surf.topMul))
+    return fail("trace surface constants are incomplete");
+  if (!inRange(g.surf.grip, 1e-6, 1000) || !inRange(g.surf.drag, 0, 1000) ||
+      !inRange(g.surf.topMul, 1e-6, 100))
+    return fail("trace surface constants are out of range");
   const r2w::Json* dirtJ = surfJ->get("dirt");
-  g.surf.dirt = dirtJ && dirtJ->type == r2w::Json::BOOL && dirtJ->boolean;
+  if (dirtJ && dirtJ->type != r2w::Json::BOOL) return fail("trace surface dirt flag is not a boolean");
+  g.surf.dirt = dirtJ && dirtJ->boolean;
   g.wetness = num("wetness", 0);
+  if (!inRange(g.wetness, 0, 1)) return fail("trace wetness is out of range");
   g.compound = str("compound");
-  g.grip = num("grip", g.car.latGrip * g.surf.grip);
+  if (g.compound.empty()) return fail("trace has no tyre compound");
+  const r2w::Json* gripJ = t.get("grip");
+  if (gripJ) {
+    if (gripJ->type != r2w::Json::NUM || !inRange(gripJ->number, 1e-6, 1e6))
+      return fail("trace grip is out of range");
+    g.grip = gripJ->number;
+  } else {
+    g.grip = g.car.latGrip * g.surf.grip;
+  }
   const r2w::Json* boostJ = t.get("boost");
-  const bool boost = boostJ && boostJ->type == r2w::Json::BOOL && boostJ->boolean;
+  if (boostJ && boostJ->type != r2w::Json::BOOL) return fail("trace boost flag is not a boolean");
+  const bool boost = boostJ && boostJ->boolean;
 
   // The preset the drive solved with, reconstructed field for field. The trace
   // records post-clamp numbers, which is exactly what `solveLivePlan` received.
   const r2w::Json* pj = t.get("preset");
-  if (!pj) return fail("trace has no preset");
+  if (!pj || pj->type != r2w::Json::OBJ) return fail("trace has no preset");
   DrivePreset recorded;
   recorded.track = trackId;
   recorded.weather = weatherBand(g.wetness);
   recorded.tyre = g.compound;
   for (const char* f : kWitnessFields) {
     const r2w::Json* v = pj->get(f);
-    if (v && v->type == r2w::Json::NUM) *presetField(recorded, f) = v->number;
+    if (!v || v->type != r2w::Json::NUM || !inRange(v->number, -1e6, 1e6))
+      return fail(std::string("trace preset has no valid ") + f);
+    *presetField(recorded, f) = v->number;
   }
   recorded.source = "recorded";
 

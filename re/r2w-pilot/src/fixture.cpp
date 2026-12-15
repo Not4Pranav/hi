@@ -50,6 +50,12 @@ std::vector<TrackFixture> loadFixture(const std::string& path) {
 
   const int32_t count = rdI32(buf.data() + 8);
   if (count < 0) throw std::runtime_error("bad fixture count");
+  // Every record needs at least its fixed header. Check the count against the
+  // bytes actually present before reserve(), so a forged count cannot ask for
+  // gigabytes from a small file.
+  const int64_t avail = static_cast<int64_t>(buf.size()) - HEADER;
+  if (static_cast<int64_t>(count) > avail / PER_TRACK)
+    throw std::runtime_error("fixture truncated (header)");
 
   std::vector<TrackFixture> out;
   out.reserve(static_cast<size_t>(count));

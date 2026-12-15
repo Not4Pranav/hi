@@ -165,6 +165,23 @@ With `--bin`, the passing case also runs on that binary: the plan it solves for
 every circuit must pass the checker, so a build whose own plan the checker
 cannot accept fails here. The stand-in cases need no build.
 
+Malformed and fuzz inputs — compiles a harness with AddressSanitizer and
+UndefinedBehaviorSanitizer against `json.cpp`, `fixture.cpp` and the
+WebSocket/CDP layer, and feeds the readers fixed malformed inputs, deterministic
+random byte strings and byte-mutated valid documents. The WebSocket and CDP
+clients talk to a loopback server that sends malformed frames and CDP payloads.
+The same script drives malformed and mutated replay traces and fixture files
+through the binary passed with `--bin`, so the sanitizer build is used in CI. No
+Chrome, game or network are needed:
+
+```sh
+./test/tools/fuzz-inputs.sh --bin build/r2w_pilot
+```
+
+It exits 0 when every case is handled cleanly (accepted or rejected), and
+non-zero when a case crashes, leaks, triggers a sanitizer report or emits a JSON
+document that disagrees with its exit code.
+
 Coverage — builds with `--coverage`, runs the offline checks, then uses `gcov`
 to report which lines of `src/main.cpp` those checks never executed:
 
@@ -190,7 +207,9 @@ CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
-the JSON contract, the reserve sweep, `survey --diff` against
+`test/tools/fuzz-inputs.sh --bin build/r2w_pilot` (malformed and fuzz inputs for
+the JSON, fixture, replay, WebSocket and CDP layers), the JSON contract, the
+reserve sweep, `survey --diff` against
 `presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
 checker self-checks of `checker-drift.sh` (which also run the plan-invariant
 sweep) and `stub-smoke.sh`, so a bad read or write, a leak,

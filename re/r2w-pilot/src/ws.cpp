@@ -1,10 +1,15 @@
 #include "ws.h"
 
 #include <cstdint>
+#include <limits>
 #include <random>
 
 namespace r2w {
 namespace {
+
+// A peer cannot make the client allocate an unbounded frame from a forged
+// length field. 64 MiB is far above any CDP message.
+constexpr uint64_t kMaxFrameBytes = 64ull << 20;
 
 std::string base64(const unsigned char* data, size_t n) {
   static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -157,10 +162,18 @@ bool WebSocket::readFrame(unsigned char& opcode, bool& fin, std::string& payload
     header += 8;
   }
   unsigned char mask[4] = {0, 0, 0, 0};
+  if (len > kMaxFrameBytes) {
+    err = "websocket frame too large";
+    return false;
+  }
   if (masked) {
     if (!ensure(header + 4, err, timeoutMs)) return false;
     for (int i = 0; i < 4; i++) mask[i] = static_cast<unsigned char>(buf_[header + static_cast<size_t>(i)]);
     header += 4;
+  }
+  if (len > static_cast<uint64_t>(std::numeric_limits<size_t>::max() - header)) {
+    err = "websocket frame too large";
+    return false;
   }
   if (!ensure(header + static_cast<size_t>(len), err, timeoutMs)) return false;
   payload.assign(buf_, header, static_cast<size_t>(len));

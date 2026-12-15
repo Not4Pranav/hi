@@ -35,7 +35,13 @@ std::string jsonQuote(const std::string& s) {
 bool listTargets(int port, std::vector<CdpTarget>& out, std::string& err) {
   const std::string body = httpGet(port, "/json/list", err);
   if (body.empty()) return false;
-  const Json list = parseJson(body);
+  Json list;
+  try {
+    list = parseJson(body);
+  } catch (const std::exception& e) {
+    err = std::string("/json/list is not valid JSON: ") + e.what();
+    return false;
+  }
   if (list.type != Json::ARR) {
     err = "/json/list is not an array";
     return false;
@@ -53,6 +59,16 @@ bool listTargets(int port, std::vector<CdpTarget>& out, std::string& err) {
 }
 
 namespace {
+
+bool parseCdpJson(const std::string& text, Json& out, std::string& err) {
+  try {
+    out = parseJson(text);
+    return true;
+  } catch (const std::exception& e) {
+    err = std::string("bad CDP message: ") + e.what();
+    return false;
+  }
+}
 
 bool parseWsUrl(const std::string& url, std::string& host, int& port, std::string& path) {
   const std::string prefix = "ws://";
@@ -120,7 +136,8 @@ bool Cdp::sendAndWait(const std::string& method, const std::string& params, Json
         static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
     std::string text;
     if (!ws_.recvText(text, err, remaining)) return false;
-    Json j = parseJson(text);
+    Json j;
+    if (!parseCdpJson(text, j, err)) return false;
     const Json* mid = j.get("id");
     if (mid && mid->type == Json::NUM && static_cast<int>(mid->number) == id) {
       message = std::move(j);
@@ -193,7 +210,8 @@ bool Cdp::waitEvent(const std::string& method, Json& event, std::string& err, in
         static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
     std::string text;
     if (!ws_.recvText(text, err, remaining)) return false;
-    Json j = parseJson(text);
+    Json j;
+    if (!parseCdpJson(text, j, err)) return false;
     const Json* m = j.get("method");
     if (m && m->string == method) {
       event = std::move(j);
