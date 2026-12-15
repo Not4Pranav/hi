@@ -2952,7 +2952,10 @@ bool readGrip(const r2w::Json& dump, const r2w::Car& base, bool boost, GripState
   const r2w::Json* carJ =
       carsJ && carsJ->type == r2w::Json::ARR && !carsJ->array.empty() ? &carsJ->array[0] : nullptr;
   const r2w::Json* tyreJ = carJ ? carJ->get("tyre") : nullptr;
-  const r2w::Json* specJ = phys ? phys->get("spec") : nullptr;
+  // A session without a resolved car spec dumps `"spec": null`; that is not a
+  // spec, and accepting it would solve the plan on default zeroed constants.
+  const r2w::Json* specRaw = phys ? phys->get("spec") : nullptr;
+  const r2w::Json* specJ = specRaw && specRaw->type == r2w::Json::OBJ ? specRaw : nullptr;
   const r2w::Json* surfJ = carJ ? carJ->get("surface") : nullptr;
   if (!carJ || !tyreJ) {
     why = "the dump has no live car/tyre snapshot, cannot transfer grip";

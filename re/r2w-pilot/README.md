@@ -182,6 +182,20 @@ It exits 0 when every case is handled cleanly (accepted or rejected), and
 non-zero when a case crashes, leaks, triggers a sanitizer report or emits a JSON
 document that disagrees with its exit code.
 
+Stub failure paths and trace round trip — uses Chrome against `test/stub/` to
+prove two more things on the sanitizer build. `map` and `drive` run against the
+broken sessions in `test/stub/failures.html` (no session, incomplete geometry,
+no live car, no resolved car spec) and must fail cleanly: non-zero exit, the
+expected diagnostic, one `ok: false` JSON document for `drive --json`, and no
+crash or sanitizer report. Then `drive --trace` records a trace on the healthy
+stub session, and `replay` must accept it, see the same step count, report the
+recorded flying lap within 1 ms, re-solve it deterministically and keep the car
+on the asphalt:
+
+```sh
+./test/tools/stub-failures.sh --bin build/r2w_pilot
+```
+
 Coverage — builds with `--coverage`, runs the offline checks, then uses `gcov`
 to report which lines of `src/main.cpp` those checks never executed:
 
@@ -208,11 +222,10 @@ contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
 `test/tools/fuzz-inputs.sh --bin build/r2w_pilot` (malformed and fuzz inputs for
-the JSON, fixture, replay, WebSocket and CDP layers), the JSON contract, the
-reserve sweep, `survey --diff` against
+the JSON, fixture, replay, WebSocket and CDP layers), the JSON contract, the reserve sweep, `survey --diff` against
 `presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
 checker self-checks of `checker-drift.sh` (which also run the plan-invariant
-sweep) and `stub-smoke.sh`, so a bad read or write, a leak,
+sweep), `stub-smoke.sh` and `stub-failures.sh`, so a bad read or write, a leak,
 undefined behaviour or a rejection path that only shows up under the sanitizers
 fails the run instead of passing silently. The two sweeps, the preset survey and
 the stub smoke are the paths that touch the most memory, so they run under the

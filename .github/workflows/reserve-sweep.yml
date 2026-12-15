@@ -253,6 +253,11 @@ jobs:
         # a 3 s drive -- on the sanitizer binary, so a bad read or write in the
         # browser path fails here as well as in the browser-stub job.
         run: bash test/tools/stub-smoke.sh
+      - name: Stub failure paths and trace round trip (sanitizer build)
+        # Drives map and drive against broken stub sessions and requires a
+        # clean non-zero failure with no crash or sanitizer report, then records
+        # a trace with drive --trace and replays it, all on the sanitizer binary.
+        run: bash test/tools/stub-failures.sh --bin build/r2w_pilot
 
   thread-sanitizer:
     # verify solves the circuits on a pool of threads. AddressSanitizer does not
