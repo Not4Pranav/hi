@@ -70,6 +70,11 @@ jobs:
         # input must still pass, and the parity notes and near-miss deltas must
         # still pass, so a checker that rejects everything fails too.
         run: bash test/tools/checker-drift.sh
+      - name: Determinism check (plan sweep twice)
+        # Runs the plan-invariant sweep twice with the same settings and compares
+        # the per-circuit digests and standing lap times. A non-deterministic
+        # solver that gives a different answer on the second run fails here.
+        run: bash test/tools/determinism.sh --jobs 8
 
   cmake-linux:
     # The CMake project is the documented way to build on any platform, and the
@@ -105,6 +110,11 @@ jobs:
         # this build's solver is held to the same limits instead of only being
         # compiled.
         run: ./test/tools/plan-invariants.sh --bin build-cmake/r2w_pilot
+      - name: Determinism check (CMake build)
+        # Runs the plan-invariant sweep twice on the CMake binary and compares
+        # the per-circuit digests and standing lap times, so a non-deterministic
+        # CMake build fails here too.
+        run: bash test/tools/determinism.sh --bin build-cmake/r2w_pilot --jobs 8
       - name: Verify against the JS reference (CMake build)
         # The same committed reference and the same 0.1 ms / 1 ms gate as the
         # other jobs, on the CMake binary, so a CMake-only solver difference

@@ -217,6 +217,14 @@ summary. It does not fail on uncovered lines: the browser commands are expected
 to be uncovered by the offline checks. It fails when there is no coverage data
 at all.
 
+Determinism check — runs the plan-invariant sweep twice with the same settings
+and compares the per-circuit plan digests and standing lap times, failing when
+any circuit differs between the two runs:
+
+```sh
+./test/tools/determinism.sh [--bin build/r2w_pilot] [--jobs N]
+```
+
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
