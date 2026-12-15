@@ -165,6 +165,27 @@ With `--bin`, the passing case also runs on that binary: the plan it solves for
 every circuit must pass the checker, so a build whose own plan the checker
 cannot accept fails here. The stand-in cases need no build.
 
+Coverage — builds with `--coverage`, runs the offline checks, then uses `gcov`
+to report which lines of `src/main.cpp` those checks never executed:
+
+```sh
+CXXFLAGS="--coverage -O1 -g -Werror" ./build.sh
+./build/r2w_pilot selftest
+./test/tools/json-contract.sh
+./build/r2w_pilot survey --fixture test/fixture/tracks.bin --out presets/presets.txt --diff
+./test/tools/reserve-sweep.sh
+./test/tools/plan-invariants.sh
+GATE_DRIFT_NO_META=1 ./test/tools/gate-drift.sh
+./test/tools/coverage.sh --bin build/r2w_pilot --out coverage \
+  --summary "$GITHUB_STEP_SUMMARY"
+```
+
+It prints the totals and the ranges of lines that never ran, writes an
+annotated `coverage/main.cpp.gcov`, and appends the same list to the job
+summary. It does not fail on uncovered lines: the browser commands are expected
+to be uncovered by the offline checks. It fails when there is no coverage data
+at all.
+
 CI builds with `CXXFLAGS=-Werror ./build.sh`, runs `selftest`, the JSON
 contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
@@ -219,7 +240,11 @@ compiled and exercised. A `cmake-linux` job configures the same CMake project wi
 `-Werror`, builds it and runs `selftest`, the JSON contract, the plan-invariant
 sweep and `verify` from the CMake binary, then `gate-drift.sh --bin` on it, and
 finally `stub-smoke.sh --bin` on it, so the Linux CMake branch is compiled,
-tested, its gate proven and its browser path exercised too. A `path-guard` job runs
+tested, its gate proven and its browser path exercised too. A `coverage` job
+builds with `--coverage`, runs those offline checks and runs
+`test/tools/coverage.sh`, which reports the `src/main.cpp` lines those checks
+never executed on the job summary and uploads the annotated
+`main.cpp.gcov` as the `coverage-main` artifact. A `path-guard` job runs
 `test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot

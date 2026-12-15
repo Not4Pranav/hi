@@ -287,6 +287,52 @@ jobs:
           ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
           --laps test/fixture/perfect-laps.json --jobs 8
 
+  coverage:
+    # Line coverage of src/main.cpp under the offline checks. The build uses
+    # --coverage, runs the same checks as the other Linux jobs (no Chrome, no
+    # game), then gcov reports the source lines those checks never executed.
+    # The report is informational and does not fail on uncovered lines: the
+    # browser commands are expected to be uncovered here. It fails when there
+    # is no coverage data at all, so a build that silently dropped --coverage
+    # cannot report a false result.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with coverage (warnings are errors)
+        run: CXXFLAGS="--coverage -O1 -g -Werror" ./build.sh
+      - name: Self-test (coverage build)
+        run: ./build/r2w_pilot selftest
+      - name: JSON contract (coverage build)
+        run: ./test/tools/json-contract.sh
+      - name: Preset store is not stale (coverage build)
+        run: >-
+          ./build/r2w_pilot survey --fixture test/fixture/tracks.bin
+          --out presets/presets.txt --diff
+      - name: Reserve clamp sweep (coverage build)
+        run: ./test/tools/reserve-sweep.sh
+      - name: Plan invariant sweep (coverage build)
+        run: ./test/tools/plan-invariants.sh
+      - name: Drift and error paths (coverage build)
+        # The rejection paths gate-drift.sh drives, including the missing and
+        # duplicate reference cases. The meta-checks are logic checks the
+        # normal build already runs, so they are skipped here to keep this job
+        # short; the plan-invariants sweep above already runs.
+        run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
+      - name: Report coverage of src/main.cpp
+        run: >-
+          bash test/tools/coverage.sh --bin build/r2w_pilot --out coverage
+          --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-main
+          path: ${{ github.workspace }}/re/r2w-pilot/coverage/main.cpp.gcov
+          if-no-files-found: warn
+
   windows-msvc:
     # The shipped binary is MSVC x64 with a static CRT, which the Linux job
     # cannot produce. Build it here with /WX and run the same offline checks
