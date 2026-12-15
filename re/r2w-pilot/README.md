@@ -217,8 +217,9 @@ compiler drift cannot hide. A fourth `ubuntu-latest` job runs
 `test/stub/index.html` on the runner's own Chrome, so the live layer is
 compiled and exercised. A `cmake-linux` job configures the same CMake project with g++ and
 `-Werror`, builds it and runs `selftest`, the JSON contract, the plan-invariant
-sweep and `verify` from the CMake binary, then `gate-drift.sh --bin` on it, so
-the Linux CMake branch is compiled, tested and its gate proven too. A `path-guard` job runs
+sweep and `verify` from the CMake binary, then `gate-drift.sh --bin` on it, and
+finally `stub-smoke.sh --bin` on it, so the Linux CMake branch is compiled,
+tested, its gate proven and its browser path exercised too. A `path-guard` job runs
 `test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot

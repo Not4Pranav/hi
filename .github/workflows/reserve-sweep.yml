@@ -117,6 +117,12 @@ jobs:
         # binary too. The same cases as the other jobs run here, on the CMake
         # binary, so a CMake-only build that always passes the gate fails.
         run: bash test/tools/gate-drift.sh --bin build-cmake/r2w_pilot
+      - name: Stub session (CMake build)
+        # The browser path on the CMake binary: Chrome launch, CDP attach, map
+        # and a 3 s drive against test/stub/index.html. The browser-stub job
+        # proves this path on the build.sh binary only, so a CMake-only
+        # difference in the live layer fails here.
+        run: bash test/tools/stub-smoke.sh --bin build-cmake/r2w_pilot
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++

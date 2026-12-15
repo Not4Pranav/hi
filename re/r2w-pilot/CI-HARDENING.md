@@ -20,9 +20,10 @@ the next item starts.
    the sanitizer build's own plans must still pass them.
 8. Guard the CMake source list: `test/tools/source-list.sh` fails when the
    `src/*.cpp` list in `CMakeLists.txt` differs from `build.sh`, and the
-   `cmake-linux` job runs it (this commit).
+   `cmake-linux` job runs it (`ee84011`).
+9. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
+   the browser path is exercised on the CMake binary too (this commit).
 
 ## Open, in order
 
-1. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
-   the browser path is exercised on the CMake binary too.
+(none)
