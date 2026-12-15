@@ -83,6 +83,10 @@ jobs:
         working-directory: re/r2w-pilot
     steps:
       - uses: actions/checkout@v4
+      - name: Source list matches build.sh
+        # A source file added to one build path and missed in the other can
+        # still link, so compare both lists before the CMake build starts.
+        run: bash test/tools/source-list.sh
       - name: Configure
         # Same warnings-as-errors as the g++ job, passed through CMake so a new
         # warning in this build fails too.

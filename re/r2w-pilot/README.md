@@ -25,7 +25,10 @@ A CMake project is also provided (`cmake -B build-cmake && cmake --build build-c
 shipped Windows binary. CI builds the CMake project on both platforms and runs
 `selftest` from each CMake binary, plus the JSON contract, the plan-invariant
 sweep, `verify` and `gate-drift.sh` on the Linux one, so its source list, flags
-and gate cannot drift from the other builds without a red run. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
+and gate cannot drift from the other builds without a red run. The
+`cmake-linux` job also runs `test/tools/source-list.sh`, which fails when the
+`src/*.cpp` list in `CMakeLists.txt` differs from the list in `build.sh`, so one
+build path cannot compile a file the other misses. `build.bat` appends `%CXXFLAGS%` to the `cl` line (CI
 sets it to `/WX`), and forces `/utf-8` plus `_CRT_SECURE_NO_WARNINGS`.
 
 ## Offline checks

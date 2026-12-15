@@ -18,11 +18,11 @@ the next item starts.
 7. Sanitizers job: run `checker-drift.sh --bin build/r2w_pilot` (this
    commit). The plan checkers are proven to reject bad input in that job, and
    the sanitizer build's own plans must still pass them.
+8. Guard the CMake source list: `test/tools/source-list.sh` fails when the
+   `src/*.cpp` list in `CMakeLists.txt` differs from `build.sh`, and the
+   `cmake-linux` job runs it (this commit).
 
 ## Open, in order
 
-1. Guard the CMake source list: add a check that fails when the file list in
-   `CMakeLists.txt` differs from the list in `build.sh`, so a new source file
-   cannot be built by one path and missed by the other.
-2. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
+1. Run `stub-smoke.sh --bin build-cmake/r2w_pilot` in the `cmake-linux` job, so
    the browser path is exercised on the CMake binary too.
