@@ -1,12 +1,12 @@
 # Covered/executable source lines for every src/*.cpp file.
 # Written by test/tools/coverage.sh --update-baseline. The check fails
 # when any file executes fewer lines than its row here.
-cdp.cpp 12 158
-chrome.cpp 0 140
+cdp.cpp 117 160
+chrome.cpp 73 140
 fixture.cpp 77 78
-json.cpp 108 175
+json.cpp 128 175
 lap.cpp 208 208
 line.cpp 175 175
-main.cpp 3079 4422
-net.cpp 0 89
-ws.cpp 0 147
+main.cpp 3787 4485
+net.cpp 74 89
+ws.cpp 120 147
