@@ -276,8 +276,9 @@ second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
 JSON contract, the malformed and fuzz CLI cases through
 `test/tools/fuzz-inputs.sh --cli-only`, `survey --diff`, `verify` against the
-same perfect laps with the same gate and job summary, and both sweeps against
-`build\r2w_pilot.exe`,
+same perfect laps with the same gate and job summary, `checker-drift.sh
+--bin build\r2w_pilot.exe` and `determinism.sh --bin build\r2w_pilot.exe`, and
+both sweeps against `build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
 rather than only reviewed and runs `selftest` from that build, and uploads the exe as the `r2w-pilot-windows-x64`
 artifact plus its invariant report as `plan-invariants-windows`. A third job,

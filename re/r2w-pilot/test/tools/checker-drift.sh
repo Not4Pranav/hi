@@ -57,6 +57,16 @@ python=$(command -v python3 || command -v python || true)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-checker-drift.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
+# Native paths for a Windows Python, which cannot open an MSYS path.
+to_native() {
+  local out
+  if command -v cygpath >/dev/null 2>&1 && out=$(cygpath -w "$1" 2>/dev/null); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 failed=0
 fail() { echo "FAIL $1: $2" >&2; failed=$((failed + 1)); }
 ok() { echo "ok   $1"; }
@@ -179,7 +189,7 @@ exec "$PYTHON" "$FAKE_PY" "$@"
 SH
 chmod +x "$fake" 2>/dev/null || true
 [ -x "$fake" ] || { echo "checker-drift: cannot make the stand-in binary executable" >&2; exit 2; }
-export PYTHON="$python" FAKE_PY="$tmp/fake.py"
+export PYTHON="$python" FAKE_PY="$(to_native "$tmp/fake.py")"
 
 # pi_case <slug> <want-rc> <mode> <text>
 pi_case() {
@@ -238,7 +248,7 @@ fi
 # Two reports that must agree, then copies that differ in one field each.
 parity_dir=$tmp/parity
 mkdir -p "$parity_dir"
-"$python" - "$parity_dir" <<'PY'
+"$python" - "$(to_native "$parity_dir")" <<'PY'
 import json
 import os
 import sys

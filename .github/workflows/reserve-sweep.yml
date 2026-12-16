@@ -451,6 +451,17 @@ jobs:
         run: >-
           bash test/tools/plan-invariants.sh --bin build/r2w_pilot.exe --json >
           plan-invariants.json
+      - name: Checker self-checks (MSVC exe)
+        # The Linux job proves the plan checkers can fail. Run the same checks
+        # on the exe that ships, so a checker that accepts bad input fails here
+        # too, and the exe's own solved plans must pass the checker.
+        run: bash test/tools/checker-drift.sh --bin build/r2w_pilot.exe
+      - name: Determinism check (MSVC exe)
+        # The Linux jobs prove the solver gives the same answer on every run.
+        # Run the sweep twice on the exe that ships and compare the per-circuit
+        # digests and standing lap times, so an MSVC-only non-determinism fails
+        # here too.
+        run: bash test/tools/determinism.sh --bin build/r2w_pilot.exe --jobs 8
       - name: Upload invariant report
         if: always()
         uses: actions/upload-artifact@v4

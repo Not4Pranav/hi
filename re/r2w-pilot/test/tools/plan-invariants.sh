@@ -228,11 +228,21 @@ cat > "$tmp/worker.sh" <<'SH'
 #!/usr/bin/env bash
 id=$1
 bin=$2; fixture=$3; tmp=$4; python=$5
+# Native paths for a Windows Python, which cannot open an MSYS path.
+to_native() {
+  local out
+  if command -v cygpath >/dev/null 2>&1 && out=$(cygpath -w "$1" 2>/dev/null); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$1"
+  fi
+}
 doc=$tmp/raw.$id
 err=$tmp/err.$id
 rc=0
 "$bin" drive --plan --fixture "$fixture" --track "$id" --json >"$doc" 2>"$err" || rc=$?
-verdict=$("$python" "$tmp/check.py" "$doc" "$err" "$rc" "$id" 2>/dev/null)
+verdict=$("$python" "$(to_native "$tmp/check.py")" "$(to_native "$doc")" \
+  "$(to_native "$err")" "$rc" "$id" 2>/dev/null)
 if [ -z "$verdict" ]; then verdict="fail	checker failed"; fi
 printf '%s\n' "$verdict" > "$tmp/verdict.$id"
 SH
@@ -245,7 +255,7 @@ results_file=$tmp/results.jsonl
 # Launch workers with xargs -P so at most $jobs circuits run at once. Per-id
 # output files keep the report assembly below independent of completion order.
 printf '%s\n' $ids > "$tmp/ids.txt"
-xargs -P "$jobs" -I {} "$tmp/worker.sh" {} "$bin" "$fixture" "$tmp" "$python" \
+xargs -P "$jobs" -I {} bash "$tmp/worker.sh" {} "$bin" "$fixture" "$tmp" "$python" \
   < "$tmp/ids.txt"
 
 for id in $ids; do

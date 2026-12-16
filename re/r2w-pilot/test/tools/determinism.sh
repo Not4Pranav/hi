@@ -43,6 +43,16 @@ if [ "$json" -eq 1 ]; then exec 3>&2; else exec 3>&1; fi
 
 json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 
+# Native paths for a Windows Python, which cannot open an MSYS path.
+to_native() {
+  local out
+  if command -v cygpath >/dev/null 2>&1 && out=$(cygpath -w "$1" 2>/dev/null); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 die() {
   if [ "$json" -eq 1 ]; then printf '{"ok":false,"error":%s}\n' "$(json_str "$1")"; fi
   echo "determinism: $1" >&2
@@ -88,7 +98,7 @@ if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
 fi
 
 # Compare the two runs: per-circuit digest and standing lap time must agree.
-mismatches=$($python - "$tmp/run1.json" "$tmp/run2.json" <<'PY'
+mismatches=$($python - "$(to_native "$tmp/run1.json")" "$(to_native "$tmp/run2.json")" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     a = json.load(f)
@@ -141,7 +151,7 @@ PY
   exit 1
 fi
 
-circuits=$($python - "$tmp/run1.json" <<'PY'
+circuits=$($python - "$(to_native "$tmp/run1.json")" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     d = json.load(f)

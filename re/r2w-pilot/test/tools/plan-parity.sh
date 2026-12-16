@@ -62,7 +62,19 @@ done
 python=$(command -v python3 || command -v python || true)
 [ -n "$python" ] || { echo "plan-parity: no python3 or python on PATH" >&2; exit 2; }
 
-exec "$python" - "$linux" "$windows" "$tol" "$lap_tol" "$node_tol" "$json" "$summary" <<'PY'
+# Native paths for a Windows Python, which cannot open an MSYS path.
+to_native() {
+  local out
+  if command -v cygpath >/dev/null 2>&1 && out=$(cygpath -w "$1" 2>/dev/null); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+if [ -n "$summary" ]; then summary=$(to_native "$summary"); fi
+exec "$python" - "$(to_native "$linux")" "$(to_native "$windows")" \
+  "$tol" "$lap_tol" "$node_tol" "$json" "$summary" <<'PY'
 import json
 import math
 import sys
