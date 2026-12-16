@@ -197,7 +197,7 @@ on the asphalt:
 ```
 
 Coverage — builds with `--coverage`, runs the offline checks, then uses `gcov`
-to report which lines of `src/main.cpp` those checks never executed:
+to report which lines of every `src/*.cpp` file those checks never executed:
 
 ```sh
 CXXFLAGS="--coverage -O1 -g -Werror" ./build.sh
@@ -212,10 +212,13 @@ GATE_DRIFT_NO_META=1 ./test/tools/gate-drift.sh
 ```
 
 It prints the totals and the ranges of lines that never ran, writes an
-annotated `coverage/main.cpp.gcov`, and appends the same list to the job
-summary. It does not fail on uncovered lines: the browser commands are expected
-to be uncovered by the offline checks. It fails when there is no coverage data
-at all.
+annotated `coverage/<name>.cpp.gcov` for each source file, and appends the
+same list to the job summary. It compares each file with
+`test/coverage-baseline.txt` and fails when any file executes fewer lines than
+its baseline row, or has no row. After an intended change, rewrite the baseline
+with `./test/tools/coverage.sh --update-baseline`. Uncovered lines alone do not
+fail the run: the browser commands are expected to be uncovered by the offline
+checks. It fails when there is no coverage data at all.
 
 Determinism check — runs the plan-invariant sweep twice with the same settings
 and compares the per-circuit plan digests and standing lap times, failing when
@@ -282,9 +285,10 @@ sweep and `verify` from the CMake binary, then `gate-drift.sh --bin` on it, and
 finally `stub-smoke.sh --bin` on it, so the Linux CMake branch is compiled,
 tested, its gate proven and its browser path exercised too. A `coverage` job
 builds with `--coverage`, runs those offline checks and runs
-`test/tools/coverage.sh`, which reports the `src/main.cpp` lines those checks
-never executed on the job summary and uploads the annotated
-`main.cpp.gcov` as the `coverage-main` artifact. A `path-guard` job runs
+`test/tools/coverage.sh`, which reports the `src/*.cpp` lines those checks
+never executed on the job summary, fails when coverage drops below
+`test/coverage-baseline.txt`, and uploads the annotated `.gcov` files as the
+`coverage-report` artifact. A `path-guard` job runs
 `test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot

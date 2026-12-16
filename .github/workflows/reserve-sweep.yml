@@ -309,13 +309,14 @@ jobs:
           --laps test/fixture/perfect-laps.json --jobs 8
 
   coverage:
-    # Line coverage of src/main.cpp under the offline checks. The build uses
-    # --coverage, runs the same checks as the other Linux jobs (no Chrome, no
-    # game), then gcov reports the source lines those checks never executed.
-    # The report is informational and does not fail on uncovered lines: the
-    # browser commands are expected to be uncovered here. It fails when there
-    # is no coverage data at all, so a build that silently dropped --coverage
-    # cannot report a false result.
+    # Line coverage of every src/*.cpp file under the offline checks. The
+    # build uses --coverage, runs the same checks as the other Linux jobs (no
+    # Chrome, no game), then gcov reports the source lines those checks never
+    # executed. The script fails when any file covers fewer lines than the
+    # committed baseline, or has no baseline row, so coverage cannot drop
+    # silently. The browser commands are expected to be uncovered here. It
+    # also fails when there is no coverage data at all, so a build that
+    # silently dropped --coverage cannot report a false result.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -342,7 +343,7 @@ jobs:
         # normal build already runs, so they are skipped here to keep this job
         # short; the plan-invariants sweep above already runs.
         run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
-      - name: Report coverage of src/main.cpp
+      - name: Report coverage of src/*.cpp and check the baseline
         run: >-
           bash test/tools/coverage.sh --bin build/r2w_pilot --out coverage
           --summary "$GITHUB_STEP_SUMMARY"
@@ -350,8 +351,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-main
-          path: ${{ github.workspace }}/re/r2w-pilot/coverage/main.cpp.gcov
+          name: coverage-report
+          path: ${{ github.workspace }}/re/r2w-pilot/coverage
           if-no-files-found: warn
 
   windows-msvc:
