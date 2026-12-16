@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Malformed and fuzz input tests for json.cpp, fixture.cpp, replay traces, the
-# preset store, the fixture manifest and the WebSocket/CDP layer, run under
-# AddressSanitizer and UndefinedBehaviorSanitizer.
+# Malformed and fuzz input tests for json.cpp, fixture.cpp, the line/lap
+# solver, replay traces, the preset store, the fixture manifest and the
+# WebSocket/CDP layer, run under AddressSanitizer and UndefinedBehaviorSanitizer.
 #
 #   test/tools/fuzz-inputs.sh [--bin build/r2w_pilot] \
 #                             [--fixture test/fixture/tracks.bin] \
 #                             [--trace test/trace/palmgrove-kart-dry-soft.json]
 #
 # The C++ harness is compiled with ASan and UBSan and links the real json,
-# fixture, net, WebSocket and CDP sources. It feeds fixed malformed inputs and
-# deterministic pseudo-random inputs to the JSON and fixture readers, and drives
+# fixture, line, lap, net, WebSocket and CDP sources. It feeds fixed malformed
+# inputs and deterministic pseudo-random inputs to the JSON and fixture readers,
+# fuzzes the solver with degenerate geometry and non-finite values, and drives
 # the WebSocket/CDP clients against a loopback server with malformed frames and
 # CDP payloads. The replay, fixture, manifest and presets commands run from the
 # binary passed with --bin (CI passes the sanitizer build) over malformed and
@@ -61,12 +62,13 @@ if ! "$cxx" -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-point
     -Wall -Wextra -Werror -pthread -I"$pilot/src" \
     -o "$tmp/fuzz-inputs" \
     "$pilot/test/fuzz-inputs.cpp" "$pilot/src/json.cpp" "$pilot/src/fixture.cpp" \
-    "$pilot/src/net.cpp" "$pilot/src/ws.cpp" "$pilot/src/cdp.cpp"; then
+    "$pilot/src/line.cpp" "$pilot/src/lap.cpp" "$pilot/src/net.cpp" \
+    "$pilot/src/ws.cpp" "$pilot/src/cdp.cpp"; then
   die "the module harness did not compile"
 fi
 
 failed=0
-echo "fuzz-inputs: module harness (json.cpp, fixture.cpp, WebSocket, CDP)"
+echo "fuzz-inputs: module harness (json.cpp, fixture.cpp, line.cpp, lap.cpp, WebSocket, CDP)"
 if ! "$tmp/fuzz-inputs" "$fixture"; then failed=$((failed + 1)); fi
 
 echo "fuzz-inputs: replay traces, fixture, manifest and presets commands (sanitizer binary)"

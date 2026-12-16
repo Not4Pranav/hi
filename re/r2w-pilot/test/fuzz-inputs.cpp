@@ -1,6 +1,6 @@
-// Malformed and fuzz input tests for the JSON reader, the fixture reader and
-// the WebSocket/CDP layer. Built and run under AddressSanitizer and
-// UndefinedBehaviorSanitizer by test/tools/fuzz-inputs.sh.
+// Malformed and fuzz input tests for the JSON reader, the fixture reader, the
+// line and lap solver, and the WebSocket/CDP layer. Built and run under
+// AddressSanitizer and UndefinedBehaviorSanitizer by test/tools/fuzz-inputs.sh.
 //
 // The tests feed fixed malformed inputs and deterministic random inputs. A
 // valid input may be accepted or rejected, but a bad input must never crash,
@@ -17,6 +17,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,6 +25,8 @@
 #include "cdp.h"
 #include "fixture.h"
 #include "json.h"
+#include "lap.h"
+#include "line.h"
 #include "net.h"
 #include "ws.h"
 
@@ -83,6 +86,26 @@ void putBe16(std::string& s, uint16_t v) {
 
 void putBe64(std::string& s, uint64_t v) {
   for (int i = 7; i >= 0; i--) s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
+}
+
+bool allFinite(const std::vector<double>& v) {
+  for (double x : v) {
+    if (!std::isfinite(x)) return false;
+  }
+  return true;
+}
+
+bool profileFinite(const r2w::Profile& p, size_t n) {
+  if (p.v.size() != n || p.steer.size() != n || p.throttle.size() != n || p.brake.size() != n ||
+      p.boost.size() != n)
+    return false;
+  if (!allFinite(p.v) || !allFinite(p.steer) || !allFinite(p.throttle) || !allFinite(p.brake)) return false;
+  if (!std::isfinite(p.time)) return false;
+  const r2w::ProfileStats& s = p.stats;
+  return std::isfinite(s.avgSpeed) && std::isfinite(s.topSpeed) && std::isfinite(s.peakLatG) &&
+         std::isfinite(s.fullThrottlePct) && std::isfinite(s.brakingPct) &&
+         std::isfinite(s.fullSteerPct) && std::isfinite(s.atTopPct) && std::isfinite(s.minSpeed) &&
+         std::isfinite(s.boostSeconds) && std::isfinite(s.maxVKappaOverG);
 }
 
 // ---------------------------------------------------------------- JSON
@@ -343,6 +366,512 @@ void fixtureTests(const std::string& fixturePath) {
     }
   }
   check(mutateOk, "fixture: fuzz 200 byte-mutated fixture prefixes without a crash");
+}
+
+// --------------------------------------------------------------- solver
+std::string finiteSolveCheck(const r2w::Track& t, const r2w::Car& car, const r2w::Surface& surf,
+                             bool standing, bool useBoost) {
+  try {
+    const r2w::Line centre = r2w::centreLine(t);
+    r2w::Line line = centre;
+    line.kappa = r2w::curvature(line.x, line.y);
+    line.hasKappa = true;
+    r2w::SolveOpts opts;
+    opts.standing = standing;
+    opts.useBoost = useBoost;
+    const r2w::Profile p = r2w::solveLap(line, car, surf, opts);
+    if (!profileFinite(p, static_cast<size_t>(t.n))) return "profile has a non-finite value or wrong size";
+    const r2w::LineAudit centreAudit = r2w::lineAudit(centre);
+    if (!centreAudit.inside) return "centreline is outside the corridor";
+    const r2w::LineAudit lineAudit = r2w::lineAudit(line);
+    if (!lineAudit.inside) return "solved line is outside the corridor";
+  } catch (const std::exception& e) {
+    return std::string("exception: ") + e.what();
+  } catch (...) {
+    return "non-standard exception";
+  }
+  return std::string();
+}
+
+std::string finiteOptimizeCheck(const r2w::Track& t, const r2w::Car& car, const r2w::Surface& surf) {
+  try {
+    const double spacing = std::isfinite(t.length) && t.length > 0 ? std::max(12.0, t.length) : 12.0;
+    const r2w::Line l = r2w::optimizeLine(
+        t,
+        [&](const r2w::Line& cand) {
+          r2w::Line m = cand;
+          m.kappa = r2w::curvature(m.x, m.y);
+          m.hasKappa = true;
+          return r2w::solveLap(m, car, surf).time;
+        },
+        0.55, {{spacing, 1}});
+    if (l.n != t.n) return "optimized line node count differs from the track";
+    if (!allFinite(l.x) || !allFinite(l.y) || !allFinite(l.seg)) return "line has a non-finite value";
+    if (!std::isfinite(l.length) || !std::isfinite(l.ds)) return "line length is not finite";
+  } catch (const std::exception& e) {
+    return std::string("exception: ") + e.what();
+  } catch (...) {
+    return "non-standard exception";
+  }
+  return std::string();
+}
+
+bool callHandled(const std::function<void()>& fn) {
+  try {
+    fn();
+    return true;
+  } catch (const std::exception&) {
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+void solverTests() {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const std::vector<double> none;
+
+  auto ring = [](int n, double r, double width, double kappa) {
+    r2w::Track t;
+    t.id = "fuzz";
+    t.n = n;
+    t.x.resize(n);
+    t.y.resize(n);
+    t.width.assign(n, width);
+    t.kappa.assign(n, kappa);
+    if (n <= 0) return t;
+    for (int i = 0; i < n; i++) {
+      const double a = 2 * 3.14159265358979323846 * i / n;
+      t.x[i] = r * std::cos(a);
+      t.y[i] = r * std::sin(a);
+    }
+    double len = 0;
+    for (int i = 0; i < n; i++) {
+      const int j = (i + 1) % n;
+      len += std::hypot(t.x[j] - t.x[i], t.y[j] - t.y[i]);
+    }
+    t.length = len;
+    t.ds = n > 0 ? len / n : 0.0;
+    return t;
+  };
+
+  r2w::Car car;
+  car.topSpeed = 14.6;
+  car.launchAccel = 6.36;
+  car.brakeDecel = 8.37;
+  car.maxSteerDeg = 120;
+  car.latGrip = 24;
+  const r2w::Surface asphalt;
+
+  check(r2w::curvature(none, none).empty(), "solver: curvature of empty geometry is empty");
+  check(r2w::secondDerivs(none).empty(), "solver: periodic spline of empty controls is empty");
+  check(r2w::splineAt(none, none, 0.0) == 0.0, "solver: splineAt on empty controls returns zero");
+  {
+    const r2w::Profile p = r2w::solveLap(r2w::Line{}, r2w::Car{}, asphalt);
+    check(profileFinite(p, 0), "solver: an empty line solves to an empty finite profile");
+  }
+  {
+    const r2w::Track emptyTrack;
+    const r2w::Line centre = r2w::centreLine(emptyTrack);
+    check(centre.n == 0 && std::isfinite(centre.length) && std::isfinite(centre.ds),
+          "solver: an empty track centreline is finite");
+  }
+  {
+    const r2w::Track emptyTrack;
+    const r2w::Line l = r2w::optimizeLine(
+        emptyTrack, [](const r2w::Line& cand) { return cand.length; }, 0.55, {{12.0, 1}});
+    check(l.n == 0 && std::isfinite(l.length) && std::isfinite(l.ds),
+          "solver: optimizeLine on an empty track is finite");
+  }
+
+  std::vector<std::pair<std::string, r2w::Track>> degenerate;
+  degenerate.push_back({"empty", ring(0, 0, 10, 0)});
+  degenerate.push_back({"single node", ring(1, 20, 10, 0.05)});
+  degenerate.push_back({"two nodes", ring(2, 20, 10, 0.05)});
+  degenerate.push_back({"duplicate points", ring(8, 0, 10, 0)});
+  degenerate.push_back({"tiny radius", ring(16, 0.001, 10, 0)});
+  degenerate.push_back({"zero width", ring(16, 20, 0, 0)});
+  degenerate.push_back({"negative width", ring(16, 20, -10, 0)});
+  degenerate.push_back({"extreme compiled curvature", ring(16, 20, 10, 1e12)});
+  degenerate.push_back({"large finite coordinates", ring(16, 1e6, 10, 0)});
+  {
+    r2w::Track t = ring(6, 1, 10, 0);
+    double len = 0;
+    for (int i = 0; i < t.n; i++) {
+      t.x[i] = 100.0 * i;
+      t.y[i] = 250.0;
+      const int j = (i + 1) % t.n;
+      len += std::hypot(t.x[j] - t.x[i], t.y[j] - t.y[i]);
+    }
+    t.length = len;
+    t.ds = len / t.n;
+    degenerate.push_back({"collinear points", t});
+  }
+
+  std::vector<std::string> failures;
+  for (const auto& c : degenerate) {
+    for (bool standing : {false, true}) {
+      for (bool useBoost : {true, false}) {
+        const std::string why = finiteSolveCheck(c.second, car, asphalt, standing, useBoost);
+        if (!why.empty())
+          failures.push_back(c.first + (standing ? " standing" : " flying") +
+                             (useBoost ? " boost" : " no boost") + ": " + why);
+      }
+    }
+  }
+  check(failures.empty(), "solver: degenerate geometry stays finite in every solve mode",
+        failures.empty() ? "" : failures.front());
+
+  failures.clear();
+  for (const auto& c : degenerate) {
+    const std::string why = finiteOptimizeCheck(c.second, car, asphalt);
+    if (!why.empty()) failures.push_back(c.first + ": " + why);
+  }
+  check(failures.empty(), "solver: optimizeLine stays finite on the degenerate geometries",
+        failures.empty() ? "" : failures.front());
+
+  // Non-finite scalars in every solver input must never crash or trigger
+  // undefined behaviour, even when the result is not a usable plan.
+  std::vector<std::string> bad;
+  const std::vector<double> vals = {nan, inf, -inf, 1e300, -1e300, 0.0};
+  {
+    r2w::Track t = ring(8, 20, 10, 0.05);
+    for (double v : vals) {
+      t.width.assign(t.n, v);
+      t.kappa.assign(t.n, v);
+      if (!callHandled([&] { (void)r2w::prepare(t); })) bad.push_back("prepare");
+      if (!callHandled([&] { (void)r2w::insideReserveRoom(t); })) bad.push_back("insideReserveRoom");
+      if (!callHandled([&] { (void)r2w::centreLine(t); })) bad.push_back("centreLine");
+      if (!callHandled([&] {
+            const r2w::LinePrepared g = r2w::prepare(ring(8, 20, 10, 0.05));
+            (void)r2w::buildLine(t, std::vector<double>(t.n, v), g);
+          }))
+        bad.push_back("buildLine");
+      if (!callHandled([&] { (void)r2w::curvature(std::vector<double>(t.n, v), t.y); }))
+        bad.push_back("curvature");
+      if (!callHandled([&] { (void)r2w::secondDerivs(std::vector<double>(8, v)); }))
+        bad.push_back("secondDerivs");
+      if (!callHandled([&] { (void)r2w::splineAt(std::vector<double>(8, v), std::vector<double>(8, 0), v); }))
+        bad.push_back("splineAt");
+      if (!callHandled([&] {
+            (void)r2w::scheduleBoost(std::vector<double>(8, v), std::vector<double>(8, v), v, v, v);
+          }))
+        bad.push_back("scheduleBoost");
+      if (!callHandled([&] {
+            r2w::Line line = r2w::centreLine(t);
+            line.seg.assign(line.n, v);
+            line.ds = v;
+            line.length = v;
+            r2w::Car c = car;
+            c.topSpeed = v;
+            c.launchAccel = v;
+            c.brakeDecel = v;
+            c.maxSteerDeg = v;
+            c.latGrip = v;
+            c.dirtGrip = v;
+            c.accelFadeStart = v;
+            c.boostDuration = v;
+            r2w::Surface s = asphalt;
+            s.grip = v;
+            s.drag = v;
+            s.topMul = v;
+            r2w::SolveOpts opts;
+            opts.latUtil = v;
+            opts.standing = true;
+            (void)r2w::solveLap(line, c, s, opts);
+          }))
+        bad.push_back("solveLap");
+      if (!callHandled([&] {
+            r2w::Track all = t;
+            all.length = v;
+            all.ds = v;
+            (void)r2w::optimizeLine(
+                all, [](const r2w::Line& cand) { return cand.length; }, 0.55, {{12.0, 1}});
+          }))
+        bad.push_back("optimizeLine");
+    }
+  }
+  check(bad.empty(), "solver: non-finite values never crash the solver API",
+        bad.empty() ? "" : bad.front());
+
+  {
+    const r2w::Track t = ring(8, 20, 10, 0.05);
+    const r2w::Line base = r2w::centreLine(t);
+    r2w::Line line = base;
+    line.x.assign(t.n, nan);
+    line.y.assign(t.n, inf);
+    r2w::SolveOpts opts;
+    opts.latUtil = nan;
+    std::vector<double> util(t.n, nan);
+    opts.latUtilNodes = &util;
+    std::vector<unsigned char> fixed(t.n, 1);
+    opts.fixedBoost = &fixed;
+    r2w::Car c = car;
+    c.topSpeed = nan;
+    r2w::Surface s = asphalt;
+    s.grip = inf;
+    bool ok = callHandled([&] { (void)r2w::solveLap(line, c, s, opts); });
+    ok = ok && callHandled([&] { (void)r2w::lineAudit(line); });
+    ok = ok && callHandled([&] {
+      r2w::LinePrepared g = r2w::prepare(t);
+      g.nx.assign(t.n, nan);
+      g.ny.assign(t.n, -inf);
+      (void)r2w::buildLine(t, std::vector<double>(t.n, nan), g);
+    });
+    check(ok, "solver: non-finite line, options and prepared normals are handled", "");
+  }
+
+  // Mismatched array lengths must be rejected or handled without reading past
+  // the shorter array.
+  {
+    bool ok = true;
+    std::string detail;
+    const std::vector<double> two(2, 0.0), three(3, 0.0);
+    if (!callHandled([&] { (void)r2w::curvature(three, two); })) {
+      ok = false;
+      detail = "curvature threw a non-standard exception";
+    }
+    auto rejected = [&](const std::function<void()>& fn) {
+      try {
+        fn();
+        return false;
+      } catch (const std::exception&) {
+        return true;
+      } catch (...) {
+        return false;
+      }
+    };
+    r2w::Track shortTrack;
+    shortTrack.n = 3;
+    shortTrack.x.assign(2, 0.0);
+    shortTrack.y.assign(2, 0.0);
+    shortTrack.width.assign(2, 0.0);
+    shortTrack.kappa.assign(2, 0.0);
+    if (!rejected([&] { (void)r2w::prepare(shortTrack); })) {
+      ok = false;
+      detail = "prepare accepted short track arrays";
+    }
+    r2w::Line shortLine;
+    shortLine.n = 3;
+    shortLine.x.assign(2, 0.0);
+    shortLine.y.assign(2, 0.0);
+    if (!rejected([&] { (void)r2w::solveLap(shortLine, car, asphalt); })) {
+      ok = false;
+      detail = "solveLap accepted a short line";
+    }
+    std::vector<double> vthree(3, 1.0), vtwo(2, 1.0);
+    if (!rejected([&] { (void)r2w::scheduleBoost(vthree, vtwo, 5, 20, 10); })) {
+      ok = false;
+      detail = "scheduleBoost accepted a short seg array";
+    }
+    r2w::LinePrepared shortPrepared;
+    shortPrepared.N = 3;
+    shortPrepared.nx.assign(2, 0.0);
+    shortPrepared.ny.assign(2, 0.0);
+    const r2w::Track threeTrack = ring(3, 1, 10, 0);
+    if (!rejected([&] { (void)r2w::buildLine(threeTrack, three, shortPrepared); })) {
+      ok = false;
+      detail = "buildLine accepted a short prepared grid";
+    }
+    r2w::Line auditLine;
+    auditLine.n = 3;
+    auditLine.z.assign(2, 0.0);
+    auditLine.lim.assign(2, 1.0);
+    if (r2w::lineAudit(auditLine).inside) {
+      ok = false;
+      detail = "lineAudit accepted a short line array";
+    }
+    check(ok, "solver: mismatched array lengths are handled safely", detail);
+  }
+
+  // Deterministic random degenerate geometry, all values finite: the solved
+  // plan must stay finite and inside its corridor.
+  Rng rng;
+  bool fuzzOk = true;
+  std::string fuzzDetail;
+  for (int iter = 0; iter < 60 && fuzzOk; iter++) {
+    const int n = static_cast<int>(rng.below(13));
+    const double scales[] = {0.0, 1e-6, 1.0, 50.0, 1e4};
+    const double scale = scales[rng.below(5)];
+    const int pattern = static_cast<int>(rng.below(4));
+    r2w::Track t;
+    t.id = "fuzz";
+    t.n = n;
+    t.x.resize(n);
+    t.y.resize(n);
+    t.width.resize(n);
+    t.kappa.resize(n);
+    for (int i = 0; i < n; i++) {
+      if (pattern == 0) {
+        t.x[i] = 0.0;
+        t.y[i] = 0.0;
+      } else if (pattern == 1) {
+        t.x[i] = scale * (i - 0.5 * n);
+        t.y[i] = scale * 0.25;
+      } else if (pattern == 2) {
+        t.x[i] = scale * (static_cast<double>(static_cast<int>(rng.below(5)) - 2));
+        t.y[i] = scale * (static_cast<double>(static_cast<int>(rng.below(5)) - 2));
+      } else {
+        t.x[i] = scale * (static_cast<double>(static_cast<int>(rng.below(21)) - 10) / 10.0);
+        t.y[i] = scale * (static_cast<double>(static_cast<int>(rng.below(21)) - 10) / 10.0);
+      }
+      const double widths[] = {0.0, 0.05, 0.5, 2.0, 10.0, 50.0, -1.0};
+      const double kappas[] = {0.0, 0.01, -0.01, 0.15, -0.15, 1.0, -1.0, 1e6};
+      t.width[i] = widths[rng.below(7)];
+      t.kappa[i] = kappas[rng.below(8)];
+    }
+    double len = 0;
+    for (int i = 0; i < n; i++) {
+      const int j = (i + 1) % n;
+      len += std::hypot(t.x[j] - t.x[i], t.y[j] - t.y[i]);
+    }
+    t.length = len;
+    t.ds = n > 0 ? len / n : 0.0;
+    const double tops[] = {0.0, 1.0, 14.6, 80.0};
+    const double accels[] = {0.0, 1.0, 6.36};
+    const double brakes[] = {0.0, 1.0, 8.37};
+    const double steers[] = {0.0, 1.0, 30.0, 120.0};
+    const double grips[] = {0.0, 1.0, 24.0};
+    r2w::Car c;
+    c.topSpeed = tops[rng.below(4)];
+    c.launchAccel = accels[rng.below(3)];
+    c.brakeDecel = brakes[rng.below(3)];
+    c.maxSteerDeg = steers[rng.below(4)];
+    c.latGrip = grips[rng.below(3)];
+    c.dirtGrip = rng.below(2) ? 0.0 : 1.0;
+    c.accelFadeStart = rng.below(3) ? 0.7 : 1.0;
+    c.boostDuration = rng.below(3) ? 5.0 : 0.0;
+    r2w::Surface s;
+    s.grip = rng.below(3) ? 1.0 : 0.5;
+    s.topMul = rng.below(2) ? 1.0 : 1.5;
+    s.dirt = rng.below(2) != 0;
+    const std::string whyFly = finiteSolveCheck(t, c, s, false, true);
+    const std::string whyStand = finiteSolveCheck(t, c, s, true, false);
+    const std::string whyOpt = iter % 12 == 0 ? finiteOptimizeCheck(t, c, s) : std::string();
+    if (!whyFly.empty() || !whyStand.empty() || !whyOpt.empty()) {
+      fuzzOk = false;
+      fuzzDetail = "iteration " + std::to_string(iter) + " (n=" + std::to_string(n) +
+                   ", pattern=" + std::to_string(pattern) + "): " +
+                   (!whyFly.empty() ? whyFly : !whyStand.empty() ? whyStand : whyOpt);
+    }
+  }
+  check(fuzzOk, "solver: fuzz 60 finite degenerate geometries without a bad plan", fuzzDetail);
+
+  // Deterministic random non-finite and extreme inputs: no crash, no UB.
+  bool nonFiniteOk = true;
+  std::string nonFiniteDetail;
+  auto pickSpecial = [&]() {
+    switch (rng.below(6)) {
+      case 0: return nan;
+      case 1: return inf;
+      case 2: return -inf;
+      case 3: return 1e300;
+      case 4: return -1e300;
+      default: return 0.0;
+    }
+  };
+  for (int iter = 0; iter < 80 && nonFiniteOk; iter++) {
+    const int n = static_cast<int>(rng.below(9));
+    r2w::Track t;
+    t.id = "fuzz";
+    t.n = n;
+    t.x.resize(n);
+    t.y.resize(n);
+    t.width.resize(n);
+    t.kappa.resize(n);
+    for (int i = 0; i < n; i++) {
+      t.x[i] = static_cast<double>(static_cast<int>(rng.below(21)) - 10);
+      t.y[i] = static_cast<double>(static_cast<int>(rng.below(21)) - 10);
+      t.width[i] = static_cast<double>(rng.below(20));
+      t.kappa[i] = static_cast<double>(static_cast<int>(rng.below(11)) - 5) * 0.1;
+    }
+    if (n > 0) {
+      if (rng.below(2)) t.x[rng.below(n)] = pickSpecial();
+      if (rng.below(2)) t.y[rng.below(n)] = pickSpecial();
+      if (rng.below(3) == 0) t.width[rng.below(n)] = pickSpecial();
+      if (rng.below(3) == 0) t.kappa[rng.below(n)] = pickSpecial();
+    }
+    t.length = rng.below(3) == 0 ? pickSpecial() : static_cast<double>(rng.below(1000));
+    t.ds = rng.below(3) == 0 ? pickSpecial() : static_cast<double>(rng.below(100));
+    r2w::Car c;
+    c.topSpeed = rng.below(2) ? pickSpecial() : 14.6;
+    c.launchAccel = rng.below(3) == 0 ? pickSpecial() : 6.36;
+    c.brakeDecel = rng.below(3) == 0 ? pickSpecial() : 8.37;
+    c.maxSteerDeg = rng.below(3) == 0 ? pickSpecial() : 120.0;
+    c.latGrip = rng.below(2) ? pickSpecial() : 24.0;
+    c.dirtGrip = rng.below(3) == 0 ? pickSpecial() : 1.0;
+    c.accelFadeStart = rng.below(3) == 0 ? pickSpecial() : 0.7;
+    c.boostDuration = rng.below(3) == 0 ? pickSpecial() : 5.0;
+    r2w::Surface s;
+    s.grip = rng.below(2) ? pickSpecial() : 1.0;
+    s.topMul = rng.below(3) == 0 ? pickSpecial() : 1.0;
+    s.dirt = rng.below(2) != 0;
+    r2w::Line line;
+    line.n = n;
+    line.x = t.x;
+    line.y = t.y;
+    line.z.assign(n, 0.0);
+    line.seg.resize(n);
+    line.lim.assign(n, 1.0);
+    line.lo.assign(n, -1.0);
+    line.hi.assign(n, 1.0);
+    for (int i = 0; i < n; i++) {
+      const int j = (i + 1) % n;
+      line.seg[i] = rng.below(2) ? std::hypot(line.x[j] - line.x[i], line.y[j] - line.y[i]) : 1.0;
+      if (rng.below(3) == 0) line.seg[i] = pickSpecial();
+    }
+    line.ds = rng.below(3) == 0 ? pickSpecial() : 1.0;
+    line.length = rng.below(3) == 0 ? pickSpecial() : 100.0;
+    if (rng.below(3) == 0) {
+      line.kappa.resize(n);
+      for (int i = 0; i < n; i++) line.kappa[i] = rng.below(2) ? pickSpecial() : 0.1;
+      line.hasKappa = true;
+    }
+    r2w::SolveOpts opts;
+    opts.latUtil = rng.below(3) == 0 ? pickSpecial() : 0.85;
+    opts.standing = rng.below(2) != 0;
+    opts.useBoost = rng.below(2) != 0;
+    std::vector<double> util(n, 0.85);
+    for (int i = 0; i < n; i++) util[i] = rng.below(2) ? 0.85 : pickSpecial();
+    if (rng.below(2)) opts.latUtilNodes = &util;
+    std::vector<unsigned char> fixed(n, 0);
+    for (int i = 0; i < n; i++) fixed[i] = static_cast<unsigned char>(rng.below(2));
+    if (rng.below(3) == 0) opts.fixedBoost = &fixed;
+
+    bool ok = callHandled([&] { (void)r2w::curvature(t.x, t.y); });
+    ok = ok && callHandled([&] { (void)r2w::curvature(t.x, none); });
+    ok = ok && callHandled([&] { (void)r2w::prepare(t); });
+    ok = ok && callHandled([&] { (void)r2w::insideReserveRoom(t); });
+    ok = ok && callHandled([&] { (void)r2w::centreLine(t); });
+    ok = ok && callHandled([&] {
+      const std::vector<double> zc(n, pickSpecial());
+      const std::vector<double> M = r2w::secondDerivs(zc);
+      (void)r2w::splineAt(zc, M, pickSpecial());
+    });
+    ok = ok && callHandled([&] {
+      std::vector<double> vref(n), seg(n);
+      for (int i = 0; i < n; i++) {
+        vref[i] = pickSpecial();
+        seg[i] = pickSpecial();
+      }
+      (void)r2w::scheduleBoost(vref, seg, pickSpecial(), pickSpecial(), pickSpecial());
+    });
+    ok = ok && callHandled([&] { (void)r2w::solveLap(line, c, s, opts); });
+    ok = ok && callHandled([&] { (void)r2w::lineAudit(line); });
+    if (iter % 4 == 0) {
+      ok = ok && callHandled([&] {
+        const double spacing = pickSpecial();
+        (void)r2w::optimizeLine(
+            t, [](const r2w::Line& cand) { return cand.length; }, 0.55, {{spacing, 1}});
+      });
+    }
+    if (!ok) {
+      nonFiniteOk = false;
+      nonFiniteDetail = "iteration " + std::to_string(iter) + " (n=" + std::to_string(n) + ")";
+    }
+  }
+  check(nonFiniteOk, "solver: fuzz 80 non-finite and extreme inputs without a crash", nonFiniteDetail);
 }
 
 #ifndef _WIN32
@@ -879,6 +1408,7 @@ int main(int argc, char** argv) {
   r2w::netInit(netErr);
   jsonTests();
   fixtureTests(argv[1]);
+  solverTests();
   websocketTests();
   cdpListTests();
   cdpCallTests();

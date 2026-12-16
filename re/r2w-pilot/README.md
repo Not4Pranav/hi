@@ -166,10 +166,13 @@ every circuit must pass the checker, so a build whose own plan the checker
 cannot accept fails here. The stand-in cases need no build.
 
 Malformed and fuzz inputs — compiles a harness with AddressSanitizer and
-UndefinedBehaviorSanitizer against `json.cpp`, `fixture.cpp` and the
-WebSocket/CDP layer, and feeds the readers fixed malformed inputs, deterministic
-random byte strings and byte-mutated valid documents. The WebSocket and CDP
-clients talk to a loopback server that sends malformed frames and CDP payloads.
+UndefinedBehaviorSanitizer against `json.cpp`, `fixture.cpp`, the line and lap
+solver (`line.cpp`, `lap.cpp`) and the WebSocket/CDP layer. It feeds the readers
+fixed malformed inputs, deterministic random byte strings and byte-mutated valid
+documents. It fuzzes the solver with empty, collinear, zero-length and
+non-finite geometry and with non-finite car, surface and option values. The
+WebSocket and CDP clients talk to a loopback server that sends malformed frames
+and CDP payloads.
 The same script drives malformed and mutated replay traces, fixture files,
 fixture manifests and preset stores through the binary passed with `--bin`, so
 the sanitizer build is used in CI. No Chrome, game or network are needed:

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace r2w {
 namespace {
@@ -9,18 +10,21 @@ namespace {
 constexpr double PI = 3.14159265358979323846;
 constexpr double G_ACC = 9.81;
 
-double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+double clampd(double v, double lo, double hi) {
+  if (std::isnan(v)) return 0.0;
+  return v < lo ? lo : v > hi ? hi : v;
+}
 
 }  // namespace
 
 std::vector<double> curvature(const std::vector<double>& x, const std::vector<double>& y, int span,
                               double minRadius) {
-  const int N = static_cast<int>(x.size());
+  const int N = static_cast<int>(std::min(x.size(), y.size()));
   std::vector<double> k(N, 0.0);
   for (int i = 0; i < N; i++) {
-    const int a = (i - span + N) % N;
+    const int a = static_cast<int>(((static_cast<long long>(i) - span) % N + N) % N);
     const int b = i;
-    const int c = (i + span) % N;
+    const int c = static_cast<int>(((static_cast<long long>(i) + span) % N + N) % N);
     const double ax = x[a], ay = y[a];
     const double bx = x[b], by = y[b];
     const double cx = x[c], cy = y[c];
@@ -39,6 +43,7 @@ std::vector<double> curvature(const std::vector<double>& x, const std::vector<do
 
 std::vector<unsigned char> scheduleBoost(const std::vector<double>& vref, const std::vector<double>& seg,
                                          double boostDur, double recharge, double top) {
+  if (vref.size() != seg.size()) throw std::invalid_argument("scheduleBoost: vref and seg sizes differ");
   const int N = static_cast<int>(vref.size());
   double charge = 1;
   double active = 0;
@@ -76,6 +81,10 @@ std::vector<unsigned char> scheduleBoost(const std::vector<double>& vref, const 
 
 Profile solveLap(const Line& line, const Car& car, const Surface& surf, const SolveOpts& opts) {
   const int N = line.n;
+  if (N < 0) throw std::invalid_argument("solveLap: negative node count");
+  if (N == 0) return Profile{};
+  if (line.x.size() < static_cast<size_t>(N) || line.y.size() < static_cast<size_t>(N))
+    throw std::invalid_argument("solveLap: line geometry is shorter than n");
   std::vector<double> seg = line.seg;
   if (static_cast<int>(seg.size()) != N) seg.assign(N, line.ds);
 
@@ -243,8 +252,9 @@ Profile solveLap(const Line& line, const Car& car, const Surface& surf, const So
     // circuit between g++ and MSVC while every speed matched. Treat an
     // acceleration inside the rounding noise as throttle, so the solved arrays
     // are identical across builds instead of differing at a boundary.
-    const double a = (vm * vm - v[i] * v[i]) / (2 * seg[i]);
-    const double aNoise = 1e-6 * std::max(1.0, (vm * vm + v[i] * v[i]) / (2 * seg[i]));
+    const double a = seg[i] > 0.0 ? (vm * vm - v[i] * v[i]) / (2 * seg[i]) : 0.0;
+    const double aNoise =
+        seg[i] > 0.0 ? 1e-6 * std::max(1.0, (vm * vm + v[i] * v[i]) / (2 * seg[i])) : 1.0;
     if (a >= -aNoise) {
       p.throttle[i] = 1;
       p.brake[i] = 0;
@@ -291,17 +301,26 @@ Profile solveLap(const Line& line, const Car& car, const Surface& surf, const So
   if (inBrake && brakeSpan > 0.12) brakeZones++;
 
   double maxVK = 0;
-  for (int i = 0; i < N; i++) maxVK = std::max(maxVK, (v[i] * v[i] * std::fabs(kappa[i])) / g);
+  if (g > 0.0) {
+    for (int i = 0; i < N; i++) maxVK = std::max(maxVK, (v[i] * v[i] * std::fabs(kappa[i])) / g);
+  }
 
   p.time = time;
-  p.stats.lapMs = static_cast<int>(std::lround(time * 1000));
-  p.stats.avgSpeed = line.length / time;
+  const double ms = time * 1000.0;
+  if (std::isfinite(ms)) {
+    const double clamped = std::max(-2147483647.0, std::min(2147483647.0, ms));
+    p.stats.lapMs = static_cast<int>(std::lround(clamped));
+  } else {
+    p.stats.lapMs = 0;
+  }
+  const bool timed = time > 0.0 && std::isfinite(time);
+  p.stats.avgSpeed = timed ? line.length / time : 0.0;
   p.stats.topSpeed = topReached;
   p.stats.peakLatG = peakLat;
-  p.stats.fullThrottlePct = (100 * fullThrottle) / time;
-  p.stats.brakingPct = (100 * braking) / time;
-  p.stats.fullSteerPct = (100 * fullSteer) / time;
-  p.stats.atTopPct = (100 * atTop) / time;
+  p.stats.fullThrottlePct = timed ? (100 * fullThrottle) / time : 0.0;
+  p.stats.brakingPct = timed ? (100 * braking) / time : 0.0;
+  p.stats.fullSteerPct = timed ? (100 * fullSteer) / time : 0.0;
+  p.stats.atTopPct = timed ? (100 * atTop) / time : 0.0;
   p.stats.minSpeed = minSpeed;
   p.stats.brakeZones = brakeZones;
   p.stats.boostUses = boostUses;
