@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Malformed and fuzz input tests for json.cpp, fixture.cpp, replay traces and
-# the WebSocket/CDP layer, run under AddressSanitizer and UndefinedBehaviorSanitizer.
+# Malformed and fuzz input tests for json.cpp, fixture.cpp, replay traces, the
+# preset store, the fixture manifest and the WebSocket/CDP layer, run under
+# AddressSanitizer and UndefinedBehaviorSanitizer.
 #
 #   test/tools/fuzz-inputs.sh [--bin build/r2w_pilot] \
 #                             [--fixture test/fixture/tracks.bin] \
@@ -10,9 +11,10 @@
 # fixture, net, WebSocket and CDP sources. It feeds fixed malformed inputs and
 # deterministic pseudo-random inputs to the JSON and fixture readers, and drives
 # the WebSocket/CDP clients against a loopback server with malformed frames and
-# CDP payloads. The replay and fixture commands run from the binary passed with
-# --bin (CI passes the sanitizer build) over malformed and mutated replay traces
-# and malformed fixture files. No Chrome, no game and no network are needed.
+# CDP payloads. The replay, fixture, manifest and presets commands run from the
+# binary passed with --bin (CI passes the sanitizer build) over malformed and
+# mutated replay traces, fixture files, fixture manifests and preset stores. No
+# Chrome, no game and no network are needed.
 #
 # Exit 0 on a full pass, 1 on any failed check, 2 on a usage or setup error.
 set -uo pipefail
@@ -67,8 +69,9 @@ failed=0
 echo "fuzz-inputs: module harness (json.cpp, fixture.cpp, WebSocket, CDP)"
 if ! "$tmp/fuzz-inputs" "$fixture"; then failed=$((failed + 1)); fi
 
-echo "fuzz-inputs: replay traces and fixture command (sanitizer binary)"
-if ! "$python" - "$bin" "$fixture" "$trace" "$tmp/cli" <<'PY'
+echo "fuzz-inputs: replay traces, fixture, manifest and presets commands (sanitizer binary)"
+if ! "$python" - "$bin" "$fixture" "$trace" "$tmp/cli" "$pilot/presets/presets.txt" \
+    "$pilot/test/fixture/manifest.json" <<'PY'
 import copy
 import json
 import os
@@ -77,7 +80,7 @@ import struct
 import subprocess
 import sys
 
-bin_path, fixture_path, trace_path, out_dir = sys.argv[1:5]
+bin_path, fixture_path, trace_path, out_dir, presets_path, manifest_path = sys.argv[1:7]
 os.makedirs(out_dir, exist_ok=True)
 passed = 0
 failed = 0
@@ -135,8 +138,13 @@ def run_json_command(label, args, expect_ok=None):
     ok(label)
 
 
-# A valid trace must still pass before the malformed cases run.
+# The committed stores, manifest and a valid trace must pass before the
+# malformed cases run.
 run_json_command("replay: valid trace", ["replay", "--trace", trace_path, "--json"], True)
+run_json_command("presets: committed store",
+                 ["presets", "--presets", presets_path, "--fixture", fixture_path, "--json"], True)
+run_json_command("manifest: committed manifest",
+                 ["fixture", "--fixture", fixture_path, "--manifest", manifest_path, "--json"], True)
 
 valid_text = open(trace_path, "r", encoding="utf-8").read()
 valid = json.loads(valid_text)
@@ -264,6 +272,197 @@ for name, data in fixture_cases.items():
         f.write(data)
     run_json_command("fixture: rejects %s" % name,
                      ["fixture", "--fixture", path, "--json"], False)
+
+# Fixed malformed preset stores for the loadPresetStore reader. Every one must
+# be rejected cleanly with a JSON document that says ok false.
+valid_presets_text = open(presets_path, "r", encoding="utf-8").read()
+track_row = "track palmgrove-kart util=0.85 confidence=derived\n"
+preset_cases = {
+    "no-key-value": track_row.replace(" util=0.85", " util"),
+    "unknown-row-type": "bogus palmgrove-kart\n",
+    "unknown-track-field": "track palmgrove-kart bogus=1\n",
+    "bad-track-number": "track palmgrove-kart util=abc\n",
+    "nan-track-number": "track palmgrove-kart util=nan\n",
+    "inf-track-number": "track palmgrove-kart reserve=inf\n",
+    "overflow-track-number": "track palmgrove-kart util=1e999\n",
+    "unknown-confidence": "track palmgrove-kart confidence=derive\n",
+    "weather-bad-number": "weather dry utilMul=x\n",
+    "weather-nan": "weather dry reserveAdd=nan\n",
+    "weather-unknown-field": "weather dry bogus=1\n",
+    "weather-unknown-band": "weather storm utilMul=1\n",
+    "tyre-bad-number": "tyre soft flickMul=x\n",
+    "tyre-unknown-field": "tyre soft bogus=1\n",
+    "tyre-unknown-compound": "tyre slick utilMul=1\n",
+    "triple-bad-key": "triple palmgrove-kart/dry confidence=measured\n",
+    "triple-unknown-weather": track_row + "triple palmgrove-kart/storm/soft confidence=measured\n",
+    "triple-unknown-tyre": track_row + "triple palmgrove-kart/dry/slick confidence=measured\n",
+    "triple-unknown-track": "triple nowhere-kart/dry/soft confidence=measured\n",
+    "triple-unknown-field": track_row + "triple palmgrove-kart/dry/soft bogus=1\n",
+    "triple-unknown-witness":
+        track_row + "triple palmgrove-kart/dry/soft witness.bogus=1\n",
+    "triple-bad-number": track_row + "triple palmgrove-kart/dry/soft reserve=nan\n",
+    "triple-bad-confidence":
+        track_row + "triple palmgrove-kart/dry/soft confidence=derive\n",
+    "triple-duplicate":
+        track_row + "triple palmgrove-kart/dry/soft confidence=measured\n"
+        "triple palmgrove-kart/dry/soft confidence=measured\n",
+}
+for name, text in preset_cases.items():
+    path = os.path.join(out_dir, "presets-%s.txt" % name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    run_json_command("presets: rejects %s" % name,
+                     ["presets", "--presets", path, "--fixture", fixture_path, "--json"],
+                     False)
+
+# A minimal valid store with one measured triple, and an empty store that
+# falls back to the compiled rows, must both load cleanly. The track row comes
+# from the committed store so its geo digest matches the fixture and the run
+# stays free of lint and stale-row findings.
+valid_track_row = next(line for line in valid_presets_text.splitlines()
+                       if line.startswith("track palmgrove-kart ")) + "\n"
+minimal_store = os.path.join(out_dir, "presets-valid.txt")
+with open(minimal_store, "w", encoding="utf-8") as f:
+    f.write(valid_track_row +
+            "triple palmgrove-kart/dry/soft confidence=measured reserve=0.15\n")
+run_json_command("presets: loads a minimal store with a triple",
+                 ["presets", "--presets", minimal_store, "--fixture", fixture_path, "--json"],
+                 True)
+empty_store = os.path.join(out_dir, "presets-empty.txt")
+open(empty_store, "w", encoding="utf-8").close()
+run_json_command("presets: empty store falls back to compiled rows",
+                 ["presets", "--presets", empty_store, "--fixture", fixture_path, "--json"],
+                 None)
+
+# Deterministic mutations of the committed store and random text blobs. Each
+# may load, fail lint or be rejected, but none may crash or disagree with its
+# exit code.
+prng = random.Random(0x50524553)
+ptext_alphabet = list('=/\\.-#_ 0123456789abcdefnultrsywhmoidxABCeE+\t')
+for i in range(24):
+    s = valid_presets_text
+    kind = i % 4
+    if kind == 0:
+        s = s[:prng.randrange(len(s))]
+    elif kind == 1:
+        lines = s.splitlines()
+        del lines[prng.randrange(len(lines))]
+        s = "\n".join(lines) + "\n"
+    elif kind == 2:
+        pos = prng.randrange(len(s) + 1)
+        s = s[:pos] + prng.choice(ptext_alphabet) + s[pos:]
+    else:
+        pos = prng.randrange(len(s))
+        s = s[:pos] + prng.choice(ptext_alphabet) + s[pos + 1:]
+    path = os.path.join(out_dir, "presets-mutated-%02d.txt" % i)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(s)
+    run_json_command("presets: fuzz mutated store %02d" % i,
+                     ["presets", "--presets", path, "--fixture", fixture_path, "--json"],
+                     None)
+
+for i in range(8):
+    s = "".join(prng.choice(ptext_alphabet) for _ in range(prng.randrange(400)))
+    path = os.path.join(out_dir, "presets-random-%02d.txt" % i)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(s)
+    run_json_command("presets: fuzz random store text %02d" % i,
+                     ["presets", "--presets", path, "--fixture", fixture_path, "--json"],
+                     None)
+
+# Fixed malformed fixture manifests for the fixture cross-check reader.
+valid_manifest_text = open(manifest_path, "r", encoding="utf-8").read()
+valid_manifest = json.loads(valid_manifest_text)
+manifest_text_cases = {
+    "empty": "",
+    "unclosed": "{",
+    "truncated": valid_manifest_text[:len(valid_manifest_text) // 2],
+    "trailing-data": valid_manifest_text + " trailing",
+    "not-an-object": "[]",
+    "empty-object": "{}",
+    "nan": '{"tracks": NaN}',
+    "depth-bomb": "[" * 600 + "]" * 600,
+}
+for name, text in manifest_text_cases.items():
+    path = os.path.join(out_dir, "manifest-%s.json" % name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    run_json_command("manifest: rejects %s" % name,
+                     ["fixture", "--fixture", fixture_path, "--manifest", path, "--json"],
+                     False)
+
+
+def manifest_case(name, change):
+    d = copy.deepcopy(valid_manifest)
+    change(d)
+    path = os.path.join(out_dir, "manifest-%s.json" % name)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(d, f, separators=(",", ":"), allow_nan=False)
+    run_json_command("manifest: rejects %s" % name,
+                     ["fixture", "--fixture", fixture_path, "--manifest", path, "--json"],
+                     False)
+
+
+manifest_case("tracks-string", lambda d: d.__setitem__("tracks", "58"))
+manifest_case("tracks-wrong-count", lambda d: d.__setitem__("tracks", d["tracks"] + 1))
+manifest_case("tracks-float", lambda d: d.__setitem__("tracks", 1e30))
+manifest_case("missing-digest", lambda d: d.pop("digest"))
+manifest_case("digest-number", lambda d: d.__setitem__("digest", 1))
+manifest_case("digest-wrong", lambda d: d.__setitem__("digest", "0" * 16))
+manifest_case("missing-nodecounts", lambda d: d.pop("nodeCounts"))
+manifest_case("nodecounts-object", lambda d: d.__setitem__("nodeCounts", {}))
+manifest_case("nodecounts-short", lambda d: d["nodeCounts"].pop())
+manifest_case("nodecounts-string-element",
+              lambda d: d["nodeCounts"].__setitem__(0, "bad"))
+manifest_case("nodecounts-wrong-value",
+              lambda d: d["nodeCounts"].__setitem__(0, d["nodeCounts"][0] + 1))
+manifest_case("missing-manifest-array", lambda d: d.pop("manifest"))
+manifest_case("manifest-array-object", lambda d: d.__setitem__("manifest", {}))
+manifest_case("manifest-array-short", lambda d: d["manifest"].pop())
+manifest_case("manifest-entry-number", lambda d: d["manifest"].__setitem__(0, 1))
+manifest_case("manifest-entry-wrong-id",
+              lambda d: d["manifest"][0].__setitem__("id", "wrong"))
+manifest_case("manifest-entry-wrong-n",
+              lambda d: d["manifest"][0].__setitem__("n", d["manifest"][0]["n"] + 1))
+manifest_case("manifest-entry-missing-geo", lambda d: d["manifest"][0].pop("geo"))
+manifest_case("manifest-entry-wrong-geo",
+              lambda d: d["manifest"][0].__setitem__("geo", "0" * 16))
+
+# Deterministic mutations of the committed manifest and random text blobs.
+# Each may pass or fail the cross-check, but none may crash or disagree with
+# its exit code.
+mrng = random.Random(0x4D414E49)
+malphabet = list('{}[],:"\\0123456789abcdefnultr-+eE. \n\t\r')
+for i in range(24):
+    s = valid_manifest_text
+    kind = i % 4
+    if kind == 0:
+        s = s[:mrng.randrange(len(s))]
+    elif kind == 1:
+        lines = s.splitlines()
+        del lines[mrng.randrange(len(lines))]
+        s = "\n".join(lines) + "\n"
+    elif kind == 2:
+        pos = mrng.randrange(len(s) + 1)
+        s = s[:pos] + mrng.choice(malphabet) + s[pos:]
+    else:
+        pos = mrng.randrange(len(s))
+        s = s[:pos] + mrng.choice(malphabet) + s[pos + 1:]
+    path = os.path.join(out_dir, "manifest-mutated-%02d.json" % i)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(s)
+    run_json_command("manifest: fuzz mutated manifest %02d" % i,
+                     ["fixture", "--fixture", fixture_path, "--manifest", path, "--json"],
+                     None)
+
+for i in range(12):
+    s = "".join(mrng.choice(malphabet) for _ in range(mrng.randrange(200)))
+    path = os.path.join(out_dir, "manifest-random-%02d.json" % i)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(s)
+    run_json_command("manifest: fuzz random manifest text %02d" % i,
+                     ["fixture", "--fixture", fixture_path, "--manifest", path, "--json"],
+                     None)
 
 print("fuzz-inputs cli: %d passed, %d failed" % (passed, failed))
 raise SystemExit(0 if failed == 0 else 1)

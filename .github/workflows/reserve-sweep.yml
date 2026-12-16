@@ -221,8 +221,9 @@ jobs:
       - name: Malformed and fuzz inputs (sanitizer build)
         # Compiles a small harness with ASan and UBSan against json.cpp,
         # fixture.cpp, the WebSocket and CDP layer, and drives malformed and
-        # mutated replay traces and fixture files through the sanitizer binary,
-        # so bad input cannot crash, leak or hit undefined behaviour silently.
+        # mutated replay traces, fixture files, fixture manifests and preset
+        # stores through the sanitizer binary, so bad input cannot crash, leak
+        # or hit undefined behaviour silently.
         run: bash test/tools/fuzz-inputs.sh --bin build/r2w_pilot
       - name: JSON contract
         run: ./test/tools/json-contract.sh

@@ -170,9 +170,9 @@ UndefinedBehaviorSanitizer against `json.cpp`, `fixture.cpp` and the
 WebSocket/CDP layer, and feeds the readers fixed malformed inputs, deterministic
 random byte strings and byte-mutated valid documents. The WebSocket and CDP
 clients talk to a loopback server that sends malformed frames and CDP payloads.
-The same script drives malformed and mutated replay traces and fixture files
-through the binary passed with `--bin`, so the sanitizer build is used in CI. No
-Chrome, game or network are needed:
+The same script drives malformed and mutated replay traces, fixture files,
+fixture manifests and preset stores through the binary passed with `--bin`, so
+the sanitizer build is used in CI. No Chrome, game or network are needed:
 
 ```sh
 ./test/tools/fuzz-inputs.sh --bin build/r2w_pilot
@@ -233,7 +233,7 @@ contract, `survey --diff` against `presets/presets.txt` (a stale store fails the
 run) and the reserve and plan-invariant sweeps. A `sanitizers` job builds the same
 sources with AddressSanitizer and UndefinedBehaviorSanitizer and runs `selftest`,
 `test/tools/fuzz-inputs.sh --bin build/r2w_pilot` (malformed and fuzz inputs for
-the JSON, fixture, replay, WebSocket and CDP layers), the JSON contract, the reserve sweep, `survey --diff` against
+the JSON, fixture, replay, manifest, preset-store, WebSocket and CDP layers), the JSON contract, the reserve sweep, `survey --diff` against
 `presets/presets.txt`, `verify`, the drift cases of `gate-drift.sh`, the
 checker self-checks of `checker-drift.sh` (which also run the plan-invariant
 sweep), `stub-smoke.sh` and `stub-failures.sh`, so a bad read or write, a leak,
