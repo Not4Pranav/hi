@@ -17,14 +17,22 @@ on:
       - '.github/workflows/reserve-sweep.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   reserve-sweep:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build (warnings are errors)
         run: CXXFLAGS=-Werror ./build.sh
       - name: Self-test
@@ -41,7 +49,7 @@ jobs:
         run: ./test/tools/reserve-sweep.sh --json > "$GITHUB_WORKSPACE/re/r2w-pilot/reserve-sweep.json"
       - name: Upload sweep report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reserve-sweep
           # Actions paths resolve against the workspace root, not the run step's
@@ -58,7 +66,7 @@ jobs:
           "$GITHUB_WORKSPACE/re/r2w-pilot/plan-invariants.json"
       - name: Upload invariant report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plan-invariants
           path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
@@ -83,11 +91,12 @@ jobs:
     # from build.sh fails the run instead of being found by a user. selftest
     # runs from the CMake binary, so the file CMake produced is the one tested.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Source list matches build.sh
         # A source file added to one build path and missed in the other can
         # still link, so compare both lists before the CMake build starts.
@@ -141,11 +150,12 @@ jobs:
     # runs with no JS checkout and no game session. `--summary` writes the
     # max-delta table to the job summary.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build (warnings are errors)
         run: CXXFLAGS=-Werror ./build.sh
       - name: Verify against the JS reference perfect laps
@@ -181,7 +191,7 @@ jobs:
         run: bash test/tools/gate-drift.sh
       - name: Upload verify report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reference-verify
           path: ${{ github.workspace }}/re/r2w-pilot/verify.json
@@ -200,6 +210,7 @@ jobs:
     # verify is the long one: it solves every circuit in the fixture several
     # times.
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: re/r2w-pilot
@@ -209,7 +220,7 @@ jobs:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:symbolize=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build with ASan and UBSan
         # Build through build.sh so the source list lives in one place. -O1 keeps
         # inlining low, so a report names the source line that did it; -g keeps
@@ -277,6 +288,7 @@ jobs:
     # and this job fails. verify runs at --jobs 8 on purpose: the runner's
     # default hardware count is lower, and a race needs two workers to show.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: re/r2w-pilot
@@ -285,7 +297,7 @@ jobs:
       # the log, and print the stack of both accesses.
       TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build with ThreadSanitizer
         # Build through build.sh so the source list lives in one place. -O1
         # keeps inlining low, so a report names the source line that raced, and
@@ -321,11 +333,12 @@ jobs:
     # no coverage data at all, so a build that silently dropped --coverage
     # cannot report a false result.
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build with coverage (warnings are errors)
         run: CXXFLAGS="--coverage -O1 -g -Werror" ./build.sh
       - name: Self-test (coverage build)
@@ -362,7 +375,7 @@ jobs:
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: ${{ github.workspace }}/re/r2w-pilot/coverage
@@ -374,14 +387,15 @@ jobs:
     # against the .exe, so MSVC-only warnings and any Windows runtime
     # difference fail the run instead of shipping.
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: re/r2w-pilot
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set up MSVC x64
-        uses: ilammy/msvc-dev-cmd@v1.13.0
+        uses: ilammy/msvc-dev-cmd@a102174a2b586eec2ea151a69e6fd14404a8ce7c # v1.13.0
         with:
           arch: x64
       - name: Build (warnings are errors)
@@ -464,14 +478,14 @@ jobs:
         run: bash test/tools/determinism.sh --bin build/r2w_pilot.exe --jobs 8
       - name: Upload invariant report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plan-invariants-windows
           path: ${{ github.workspace }}/re/r2w-pilot/plan-invariants.json
           if-no-files-found: warn
       - name: Upload Windows binary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: r2w-pilot-windows-x64
           # Actions paths resolve against the workspace root, not the run
@@ -488,18 +502,19 @@ jobs:
     needs: [reserve-sweep, windows-msvc]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Fetch the Linux report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: plan-invariants
           path: re/r2w-pilot/linux-report
       - name: Fetch the Windows report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: plan-invariants-windows
           path: re/r2w-pilot/windows-report
@@ -527,11 +542,12 @@ jobs:
     # each forbidden path in a throwaway repo and requires the check to reject
     # it, so a check that silently passes everything fails the run too.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No forbidden path is tracked
         run: bash test/tools/tracked-paths.sh
 
@@ -541,11 +557,12 @@ jobs:
     # exposes a synthetic practice session, so it can run on the runner's own
     # Chrome with no game and no network.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: re/r2w-pilot
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build (warnings are errors)
         run: CXXFLAGS=-Werror ./build.sh
       - name: Stub session (cdp-selftest, map, drive)
