@@ -5,7 +5,8 @@
 #
 #   test/tools/fuzz-inputs.sh [--bin build/r2w_pilot] \
 #                             [--fixture test/fixture/tracks.bin] \
-#                             [--trace test/trace/palmgrove-kart-dry-soft.json]
+#                             [--trace test/trace/palmgrove-kart-dry-soft.json] \
+#                             [--cli-only]
 #
 # The C++ harness is compiled with ASan and UBSan and links the real json,
 # fixture, line, lap, net, WebSocket and CDP sources. It feeds fixed malformed
@@ -14,8 +15,10 @@
 # the WebSocket/CDP clients against a loopback server with malformed frames and
 # CDP payloads. The replay, fixture, manifest and presets commands run from the
 # binary passed with --bin (CI passes the sanitizer build) over malformed and
-# mutated replay traces, fixture files, fixture manifests and preset stores. No
-# Chrome, no game and no network are needed.
+# mutated replay traces, fixture files, fixture manifests and preset stores.
+# With --cli-only the script skips the compiler and the module harness and runs
+# only those CLI cases. The Windows job uses --cli-only to run them against the
+# MSVC exe that ships. No Chrome, no game and no network are needed.
 #
 # Exit 0 on a full pass, 1 on any failed check, 2 on a usage or setup error.
 set -uo pipefail
@@ -25,13 +28,15 @@ pilot=$(cd "$script_dir/../.." && pwd)
 bin=$pilot/build/r2w_pilot
 fixture=$pilot/test/fixture/tracks.bin
 trace=$pilot/test/trace/palmgrove-kart-dry-soft.json
+cli_only=0
 
 while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2 ;;
     --fixture) fixture=$2; shift 2 ;;
     --trace) trace=$2; shift 2 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --cli-only) cli_only=1; shift ;;
+    -h|--help) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "fuzz-inputs: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -41,10 +46,21 @@ die() {
   exit 2
 }
 
+to_native() {
+  local out
+  if command -v cygpath >/dev/null 2>&1 && out=$(cygpath -w "$1" 2>/dev/null); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 python=$(command -v python3 || command -v python || true)
 [ -n "$python" ] || die "no python3 or python on PATH"
-cxx=${CXX:-g++}
-command -v "$cxx" >/dev/null 2>&1 || die "no C++ compiler ($cxx) on PATH"
+if [ "$cli_only" -eq 0 ]; then
+  cxx=${CXX:-g++}
+  command -v "$cxx" >/dev/null 2>&1 || die "no C++ compiler ($cxx) on PATH"
+fi
 [ -x "$bin" ] || die "no binary at $bin (run ./build.sh first)"
 [ -f "$fixture" ] || die "no fixture at $fixture"
 [ -f "$trace" ] || die "no trace at $trace"
@@ -57,23 +73,31 @@ export UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/r2w-fuzz-inputs.XXXXXX") || die "cannot create a temp directory"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "fuzz-inputs: compiling the module harness with ASan and UBSan"
-if ! "$cxx" -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -Wall -Wextra -Werror -pthread -I"$pilot/src" \
-    -o "$tmp/fuzz-inputs" \
-    "$pilot/test/fuzz-inputs.cpp" "$pilot/src/json.cpp" "$pilot/src/fixture.cpp" \
-    "$pilot/src/line.cpp" "$pilot/src/lap.cpp" "$pilot/src/net.cpp" \
-    "$pilot/src/ws.cpp" "$pilot/src/cdp.cpp"; then
-  die "the module harness did not compile"
+failed=0
+if [ "$cli_only" -eq 0 ]; then
+  echo "fuzz-inputs: compiling the module harness with ASan and UBSan"
+  if ! "$cxx" -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+      -Wall -Wextra -Werror -pthread -I"$pilot/src" \
+      -o "$tmp/fuzz-inputs" \
+      "$pilot/test/fuzz-inputs.cpp" "$pilot/src/json.cpp" "$pilot/src/fixture.cpp" \
+      "$pilot/src/line.cpp" "$pilot/src/lap.cpp" "$pilot/src/net.cpp" \
+      "$pilot/src/ws.cpp" "$pilot/src/cdp.cpp"; then
+    die "the module harness did not compile"
+  fi
+  echo "fuzz-inputs: module harness (json.cpp, fixture.cpp, line.cpp, lap.cpp, WebSocket, CDP)"
+  if ! "$tmp/fuzz-inputs" "$fixture"; then failed=$((failed + 1)); fi
+else
+  echo "fuzz-inputs: module harness skipped (--cli-only)"
 fi
 
-failed=0
-echo "fuzz-inputs: module harness (json.cpp, fixture.cpp, line.cpp, lap.cpp, WebSocket, CDP)"
-if ! "$tmp/fuzz-inputs" "$fixture"; then failed=$((failed + 1)); fi
-
-echo "fuzz-inputs: replay traces, fixture, manifest and presets commands (sanitizer binary)"
-if ! "$python" - "$bin" "$fixture" "$trace" "$tmp/cli" "$pilot/presets/presets.txt" \
-    "$pilot/test/fixture/manifest.json" <<'PY'
+if [ "$cli_only" -eq 0 ]; then
+  echo "fuzz-inputs: replay traces, fixture, manifest and presets commands (sanitizer binary)"
+else
+  echo "fuzz-inputs: replay traces, fixture, manifest and presets commands (binary under test)"
+fi
+if ! "$python" - "$(to_native "$bin")" "$(to_native "$fixture")" "$(to_native "$trace")" \
+    "$(to_native "$tmp/cli")" "$(to_native "$pilot/presets/presets.txt")" \
+    "$(to_native "$pilot/test/fixture/manifest.json")" <<'PY'
 import copy
 import json
 import os

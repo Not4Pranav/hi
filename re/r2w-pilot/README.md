@@ -175,10 +175,13 @@ WebSocket and CDP clients talk to a loopback server that sends malformed frames
 and CDP payloads.
 The same script drives malformed and mutated replay traces, fixture files,
 fixture manifests and preset stores through the binary passed with `--bin`, so
-the sanitizer build is used in CI. No Chrome, game or network are needed:
+the sanitizer build is used in CI. With `--cli-only` it skips the compiler and
+the module harness and runs only those CLI cases; the Windows job uses that
+mode against the shipped MSVC exe. No Chrome, game or network are needed:
 
 ```sh
 ./test/tools/fuzz-inputs.sh --bin build/r2w_pilot
+./test/tools/fuzz-inputs.sh --bin build/r2w_pilot.exe --cli-only
 ```
 
 It exits 0 when every case is handled cleanly (accepted or rejected), and
@@ -271,8 +274,10 @@ and maxima, and a fake binary that always passes must make the script fail. The 
 `build\r2w_pilot.exe`, so the gate on the shipped binary is proven too. A
 second `windows-latest` job
 builds the shipped binary with `CXXFLAGS=/WX build.bat`, runs `selftest`, the
-JSON contract, `survey --diff`, `verify` against the same perfect laps with the
-same gate and job summary, and both sweeps against `build\r2w_pilot.exe`,
+JSON contract, the malformed and fuzz CLI cases through
+`test/tools/fuzz-inputs.sh --cli-only`, `survey --diff`, `verify` against the
+same perfect laps with the same gate and job summary, and both sweeps against
+`build\r2w_pilot.exe`,
 configures and builds the CMake project too so its MSVC flags are compiled
 rather than only reviewed and runs `selftest` from that build, and uploads the exe as the `r2w-pilot-windows-x64`
 artifact plus its invariant report as `plan-invariants-windows`. A third job,

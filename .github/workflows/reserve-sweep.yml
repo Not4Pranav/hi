@@ -220,10 +220,10 @@ jobs:
         run: ./build/r2w_pilot selftest
       - name: Malformed and fuzz inputs (sanitizer build)
         # Compiles a small harness with ASan and UBSan against json.cpp,
-        # fixture.cpp, the WebSocket and CDP layer, and drives malformed and
-        # mutated replay traces, fixture files, fixture manifests and preset
-        # stores through the sanitizer binary, so bad input cannot crash, leak
-        # or hit undefined behaviour silently.
+        # fixture.cpp, the line/lap solver and the WebSocket/CDP layer, and
+        # drives malformed and mutated replay traces, fixture files, fixture
+        # manifests and preset stores through the sanitizer binary, so bad
+        # input cannot crash, leak or hit undefined behaviour silently.
         run: bash test/tools/fuzz-inputs.sh --bin build/r2w_pilot
       - name: JSON contract
         run: ./test/tools/json-contract.sh
@@ -408,6 +408,12 @@ jobs:
         # Invoke through bash: Git Bash does not honour the exec bit, and the
         # script needs python on PATH (it falls back to `python` on Windows).
         run: bash test/tools/json-contract.sh --bin build/r2w_pilot.exe
+      - name: Malformed and fuzz CLI inputs (MSVC exe)
+        # Drives malformed and mutated replay traces, fixture files, fixture
+        # manifests and preset stores through the exe that ships. The module
+        # harness is built and run with ASan and UBSan in the sanitizers job,
+        # so --cli-only skips its compiler and runs the CLI cases here.
+        run: bash test/tools/fuzz-inputs.sh --bin build/r2w_pilot.exe --cli-only
       - name: Preset store is not stale
         run: >-
           ./build/r2w_pilot.exe survey --fixture test/fixture/tracks.bin
