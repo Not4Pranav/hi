@@ -34,7 +34,10 @@ std::string jsonQuote(const std::string& s) {
 
 bool listTargets(int port, std::vector<CdpTarget>& out, std::string& err) {
   const std::string body = httpGet(port, "/json/list", err);
-  if (body.empty()) return false;
+  if (body.empty()) {
+    if (err.empty()) err = "/json/list returned an empty response";
+    return false;
+  }
   Json list;
   try {
     list = parseJson(body);

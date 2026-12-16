@@ -315,9 +315,11 @@ jobs:
     # Chrome, no game), then gcov reports the source lines those checks never
     # executed. The script fails when any file covers fewer lines than the
     # committed baseline, or has no baseline row, so coverage cannot drop
-    # silently. The browser commands are expected to be uncovered here. It
-    # also fails when there is no coverage data at all, so a build that
-    # silently dropped --coverage cannot report a false result.
+    # silently. The browser-stub and stub-failure runs below exercise the
+    # browser path against test/stub/index.html on this binary, so chrome.cpp,
+    # net.cpp, ws.cpp and cdp.cpp are measured too. It also fails when there is
+    # no coverage data at all, so a build that silently dropped --coverage
+    # cannot report a false result.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -344,6 +346,16 @@ jobs:
         # normal build already runs, so they are skipped here to keep this job
         # short; the plan-invariants sweep above already runs.
         run: GATE_DRIFT_NO_META=1 bash test/tools/gate-drift.sh
+      - name: Stub session (coverage build)
+        # The live layer -- Chrome launch, CDP attach, agent injection, the
+        # session dump, map and a 3 s drive -- on the coverage binary, so
+        # chrome.cpp, net.cpp, ws.cpp and cdp.cpp execute under --coverage.
+        run: bash test/tools/stub-smoke.sh --bin build/r2w_pilot
+      - name: Stub failure paths and trace round trip (coverage build)
+        # map and drive against broken stub sessions and a drive --trace then
+        # replay round trip on the coverage binary, so the error paths in the
+        # browser and network layer are measured too.
+        run: bash test/tools/stub-failures.sh --bin build/r2w_pilot
       - name: Report coverage of src/*.cpp and check the baseline
         run: >-
           bash test/tools/coverage.sh --bin build/r2w_pilot --out coverage

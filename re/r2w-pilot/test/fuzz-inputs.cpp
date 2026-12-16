@@ -716,16 +716,36 @@ void cdpListTests() {
   const std::string alphabet = "{}[],:\"\\0123456789abcdefnultr truefals-+eE. \n\t\r";
   bool fuzzOk = true;
   std::string detail;
-  for (int i = 0; i < 60; i++) {
+  for (int i = 0; i < 60 && fuzzOk; i++) {
     std::string body;
     const size_t len = rng.below(80);
     for (size_t k = 0; k < len; k++) body.push_back(alphabet[rng.below(alphabet.size())]);
     LoopListener listener;
+    if (listener.port() <= 0) {
+      fuzzOk = false;
+      detail = "loopback listener did not start";
+      break;
+    }
     std::thread th = serveHttp(listener, httpResponse(200, body));
     std::vector<r2w::CdpTarget> targets;
     std::string err;
-    r2w::listTargets(listener.port(), targets, err);
+    const bool ok = r2w::listTargets(listener.port(), targets, err);
     th.join();
+    // listTargets must accept a body only when it parses as a JSON array, and
+    // a rejection must carry an error message.
+    bool parsesAsArray = false;
+    try {
+      parsesAsArray = r2w::parseJson(body).type == r2w::Json::ARR;
+    } catch (const std::exception&) {
+    }
+    if (ok != parsesAsArray) {
+      fuzzOk = false;
+      detail = std::string("ok=") + (ok ? "yes" : "no") + " but parses as array=" +
+               (parsesAsArray ? "yes" : "no") + ": " + body;
+    } else if (!ok && err.empty()) {
+      fuzzOk = false;
+      detail = "rejected without an error message: " + body;
+    }
   }
   check(fuzzOk, "cdp: fuzz 60 random /json/list bodies without a crash", detail);
 }
