@@ -354,8 +354,8 @@ game and no network.
 
 ## Layout
 
-- `src/` — solver (`line.cpp`, `lap.cpp`), fixture reader, JSON, and the
-  Chrome/CDP/agent plumbing.
+- `src/` — solver (`line.cpp`, `lap.cpp`), fixture reader, JSON, the preset
+  store (`presets.h`, `presets.cpp`), and the Chrome/CDP/agent plumbing.
 - `test/fixture/` — committed `tracks.bin` plus its `manifest.json`.
 - `test/tools/` — the contract and sweep scripts (including `plan-parity.sh`)
   and the Chrome environment setup.

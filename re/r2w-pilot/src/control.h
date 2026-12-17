@@ -288,7 +288,7 @@ inline constexpr const char* kDriveJs = R"R2WJS(
       const UTIL = plan.util > 0 ? plan.util : 0.85;
       // Per-node utilisation: plan.utilAt is the preset's cap on every node
       // except the track's flick window, where it is the full-grip figure the
-      // plan is solved at there (see the preset table in main.cpp). Capping at
+      // plan is solved at there (see the preset table in presets.h). Capping at
       // the global UTIL would put the mid-corner dip straight back.
       const utilAt = (k) => (plan.utilAt && plan.utilAt[k] != null ? plan.utilAt[k] : UTIL);
       const brakeA = plan.brakeDecel > 0 ? plan.brakeDecel : 6;

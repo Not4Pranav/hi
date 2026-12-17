@@ -13,6 +13,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(r2w_pilot
   src/main.cpp
+  src/presets.cpp
   src/line.cpp
   src/lap.cpp
   src/json.cpp
