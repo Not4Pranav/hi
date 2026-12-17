@@ -66,12 +66,12 @@ def cmake_sources(path):
 
 
 def build_sources(path):
-    # Join backslash-newline continuations first, so the whole g++ command
-    # is one line even when it wraps.
+    # Join backslash-newline continuations first, so the whole compile command
+    # is one line even when it wraps. The compiler is "$cxx" (g++ by default).
     text = re.sub(r"\\\s*\n", " ", read(path))
-    m = re.search(r"(?:^|\n)\s*g\+\+[^\n]*", text)
+    m = re.search(r"(?:^|\n)\s*(?:\"\$cxx\"|\$\{?cxx\}?|g\+\+)[^\n]*src/[^\n]*", text)
     if not m:
-        die("no g++ command in %s" % path)
+        die("no compile command in %s" % path)
     return [t for t in m.group(0).split()
             if t.startswith("src/") and t.endswith(".cpp")]
 

@@ -84,6 +84,29 @@ jobs:
         # solver that gives a different answer on the second run fails here.
         run: bash test/tools/determinism.sh --jobs 8
 
+  clang-error:
+    # g++ and MSVC are each held to warnings-as-errors, but Clang reports a
+    # different set of warnings. Build with Clang and -Werror, then run the
+    # selftest, the JSON contract and the reference verify, so a Clang-only
+    # warning or a Clang-only solver difference fails the run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: re/r2w-pilot
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build with Clang (warnings are errors)
+        run: CXX=clang++ CXXFLAGS=-Werror ./build.sh
+      - name: Self-test (Clang build)
+        run: ./build/r2w_pilot selftest
+      - name: JSON contract (Clang build)
+        run: ./test/tools/json-contract.sh
+      - name: Verify against the JS reference (Clang build)
+        run: >-
+          ./build/r2w_pilot verify --fixture test/fixture/tracks.bin
+          --laps test/fixture/perfect-laps.json
+
   cmake-linux:
     # The CMake project is the documented way to build on any platform, and the
     # Windows job compiles only its MSVC branch. Configure and build the g++
