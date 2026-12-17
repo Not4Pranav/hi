@@ -7,8 +7,6 @@
 namespace r2w {
 namespace {
 
-constexpr double CLEAR = 0.55;
-
 std::vector<double> thomas(int n, const std::vector<double>& diag, double off, const std::vector<double>& r) {
   std::vector<double> cp(n), dp(n), x(n);
   cp[0] = off / diag[0];
