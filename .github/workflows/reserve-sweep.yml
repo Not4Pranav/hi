@@ -165,6 +165,11 @@ jobs:
         # proves this path on the build.sh binary only, so a CMake-only
         # difference in the live layer fails here.
         run: bash test/tools/stub-smoke.sh --bin build-cmake/r2w_pilot
+      - name: Stub save-triple (CMake build)
+        # drive --save-triple on the stub: no clean lap is possible there, so
+        # the save must fail cleanly and leave the store untouched. Runs on the
+        # CMake binary so a CMake-only difference in the save path fails here.
+        run: bash test/tools/stub-save-triple.sh --bin build-cmake/r2w_pilot
 
   reference-verify:
     # The port must match the JS tool it was ported from, not only another C++
@@ -303,6 +308,10 @@ jobs:
         # clean non-zero failure with no crash or sanitizer report, then records
         # a trace with drive --trace and replays it, all on the sanitizer binary.
         run: bash test/tools/stub-failures.sh --bin build/r2w_pilot
+      - name: Stub save-triple (sanitizer build)
+        # drive --save-triple on the stub on the sanitizer binary, so a bad
+        # read or write in the failing save path fails here.
+        run: bash test/tools/stub-save-triple.sh --bin build/r2w_pilot
 
   thread-sanitizer:
     # verify solves the circuits on a pool of threads. AddressSanitizer does not
@@ -392,6 +401,10 @@ jobs:
         # replay round trip on the coverage binary, so the error paths in the
         # browser and network layer are measured too.
         run: bash test/tools/stub-failures.sh --bin build/r2w_pilot
+      - name: Stub save-triple (coverage build)
+        # drive --save-triple on the stub on the coverage binary, so the
+        # failing save path is measured too.
+        run: bash test/tools/stub-save-triple.sh --bin build/r2w_pilot
       - name: Report coverage of src/*.cpp and check the baseline
         run: >-
           bash test/tools/coverage.sh --bin build/r2w_pilot --out coverage
@@ -590,3 +603,7 @@ jobs:
         run: CXXFLAGS=-Werror ./build.sh
       - name: Stub session (cdp-selftest, map, drive)
         run: bash test/tools/stub-smoke.sh
+      - name: Stub save-triple (rollback path)
+        # drive --save-triple on the stub: no clean lap is possible there, so
+        # the save must fail cleanly and leave the store untouched.
+        run: bash test/tools/stub-save-triple.sh
