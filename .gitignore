@@ -12,3 +12,6 @@ DerivedData/
 .cache/
 .DS_Store
 *.log
+
+# Local editor relay state.
+.antigravity/
