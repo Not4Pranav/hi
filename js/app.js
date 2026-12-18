@@ -2,7 +2,7 @@
  * Race2Win Apex Pro - Main Application Controller
  */
 
-import { TRACK_DEFINITIONS, buildTrack } from './tracks.js';
+import { TRACK_DEFINITIONS, buildTrack, parseCustomTrack } from './tracks.js';
 import { CAR_SPECS, CarPhysics } from './physics.js';
 import { optimizeRacingLine } from './racing_line.js';
 import { AutopilotController } from './autopilot.js';
@@ -27,6 +27,7 @@ class ApexProApp {
 
     // Simulation
     this.track = null;
+    this.customTrackDef = null;
     this.racingLineData = null;
     this.car = new CarPhysics(this.currentCarClass);
     this.ghostCar = new CarPhysics(this.currentCarClass);
@@ -87,9 +88,17 @@ class ApexProApp {
     this.ctx.scale(dpr, dpr);
   }
 
-  loadTrack(trackId) {
+  loadTrack(trackId, customDef = null) {
+    let def;
+    if (customDef) {
+      this.customTrackDef = customDef;
+      def = customDef;
+    } else if (trackId === 'custom-circuit') {
+      def = this.customTrackDef || TRACK_DEFINITIONS['solana-circuit'];
+    } else {
+      def = TRACK_DEFINITIONS[trackId] || TRACK_DEFINITIONS['solana-circuit'];
+    }
     this.currentTrackId = trackId;
-    const def = TRACK_DEFINITIONS[trackId] || TRACK_DEFINITIONS['solana-circuit'];
     this.track = buildTrack(def);
 
     // Compute optimal racing line and velocity profile
@@ -164,8 +173,31 @@ class ApexProApp {
     });
 
     // Track selector
-    document.getElementById('track-select')?.addEventListener('change', (e) => {
+    const trackSelect = document.getElementById('track-select');
+    const customPanel = document.getElementById('custom-track-panel');
+    const customInput = document.getElementById('custom-track-input');
+    const customError = document.getElementById('custom-track-error');
+    trackSelect?.addEventListener('change', (e) => {
+      if (e.target.value === 'custom') {
+        if (customPanel) customPanel.hidden = false;
+        if (customError) customError.innerText = '';
+        customInput?.focus?.();
+        return;
+      }
+      if (customPanel) customPanel.hidden = true;
       this.loadTrack(e.target.value);
+    });
+
+    // Load custom track button
+    document.getElementById('btn-load-custom')?.addEventListener('click', () => {
+      const text = customInput ? customInput.value : '';
+      try {
+        const def = parseCustomTrack(text);
+        this.loadTrack('custom-circuit', def);
+        if (customError) customError.innerText = '';
+      } catch (err) {
+        if (customError) customError.innerText = err.message;
+      }
     });
 
     // Car selector

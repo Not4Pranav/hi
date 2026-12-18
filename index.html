@@ -53,6 +53,15 @@
           <button class="btn" id="btn-reset">↺ Reset</button>
         </div>
 
+        <div class="custom-track-panel" id="custom-track-panel" hidden>
+          <label for="custom-track-input">Paste a Race2Win track definition (JSON or comma-separated segments):</label>
+          <textarea id="custom-track-input" rows="2" placeholder='10, "R90:8", 10, "L90:8", 10, "R90:8", 10, "L90:8"'></textarea>
+          <div class="custom-track-actions">
+            <button class="btn" id="btn-load-custom">Load Track</button>
+            <span class="custom-track-error" id="custom-track-error"></span>
+          </div>
+        </div>
+
         <div class="canvas-wrapper">
           <canvas id="sim-canvas"></canvas>
         </div>

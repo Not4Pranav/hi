@@ -83,6 +83,42 @@ test('telemetry records ticks and draws without a real canvas', () => {
   telemetry.drawGGDiagram('gg-canvas', car);
 });
 
+test('custom track option imports a track through the page panel', () => {
+  const app = dom.window.app;
+  const select = dom.element('track-select');
+  const panel = dom.element('custom-track-panel');
+  const input = dom.element('custom-track-input');
+  const loadBtn = dom.element('btn-load-custom');
+  const error = dom.element('custom-track-error');
+
+  const before = app.currentTrackId;
+  select.value = 'custom';
+  select.dispatch('change');
+  assert.equal(panel.hidden, false, 'selecting custom must show the panel');
+  assert.equal(app.currentTrackId, before, 'selecting custom must keep the current track');
+
+  input.value = '10, 20';
+  loadBtn.dispatch('click');
+  assert.match(error.innerText, /at least 3 segments/);
+  assert.equal(app.currentTrackId, before, 'bad input must keep the current track');
+
+  input.value = '{"name":"Test Circuit","width":4,"items":[20,"R90:8",20,"L90:8",20,"R90:8",20,"L90:8"]}';
+  loadBtn.dispatch('click');
+  assert.equal(error.innerText, '');
+  assert.equal(app.currentTrackId, 'custom-circuit');
+  assert.equal(dom.element('ui-track-name').innerText, 'Test Circuit');
+  assert.ok(app.track.points.length > 0);
+  assert.ok(app.racingLineData.theoreticalLapTime > 0);
+
+  app.update(1 / 60);
+  assert.ok(app.car.speed > 0, 'the bot must drive on the custom track');
+
+  select.value = 'solana-circuit';
+  select.dispatch('change');
+  assert.equal(panel.hidden, true);
+  assert.equal(app.currentTrackId, 'solana-circuit');
+});
+
 test('audio toggle button turns the sound engine on and off through the page', () => {
   const app = dom.window.app;
   const btn = dom.element('btn-audio-toggle');
