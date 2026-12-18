@@ -7,6 +7,7 @@ import { CAR_SPECS, CarPhysics } from './physics.js';
 import { optimizeRacingLine } from './racing_line.js';
 import { AutopilotController } from './autopilot.js';
 import { TelemetryManager } from './telemetry.js';
+import { SoundEngine } from './sound.js';
 import { USERSCRIPT_CODE, generateBookmarklet } from './userscript.js';
 
 class ApexProApp {
@@ -34,6 +35,7 @@ class ApexProApp {
 
     // Telemetry & Timing
     this.telemetry = new TelemetryManager('telemetry-canvas');
+    this.sound = new SoundEngine();
     this.lapStartTime = 0;
     this.currentLapTime = 0;
     this.bestLapTime = null;
@@ -197,6 +199,13 @@ class ApexProApp {
       document.getElementById('btn-cam-toggle').innerText = `Camera: ${label}`;
     });
 
+    // Audio toggle
+    const audioBtn = document.getElementById('btn-audio-toggle');
+    audioBtn?.addEventListener('click', () => {
+      const on = this.sound.toggle();
+      audioBtn.innerText = on ? '🔊 Audio: ON' : '🔇 Audio: OFF';
+    });
+
     // Reset button
     document.getElementById('btn-reset')?.addEventListener('click', () => {
       this.resetSimulation();
@@ -290,6 +299,7 @@ class ApexProApp {
         this.lastLapTime = this.currentLapTime;
         if (!this.bestLapTime || this.lastLapTime < this.bestLapTime) {
           this.bestLapTime = this.lastLapTime;
+          this.sound.playLapChime();
         }
         // Record final S3 split
         if (this.sectorTimes[0] !== null && this.sectorTimes[1] !== null) {
@@ -319,6 +329,9 @@ class ApexProApp {
 
     // 3. Telemetry recording
     this.telemetry.recordTick(this.car, carInput, dt);
+
+    // 4. Sound update
+    this.sound.update(this.car);
   }
 
   render() {

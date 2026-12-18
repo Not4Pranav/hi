@@ -83,6 +83,49 @@ test('telemetry records ticks and draws without a real canvas', () => {
   telemetry.drawGGDiagram('gg-canvas', car);
 });
 
+test('audio toggle button turns the sound engine on and off through the page', () => {
+  const app = dom.window.app;
+  const btn = dom.element('btn-audio-toggle');
+  assert.equal(app.sound.enabled, false);
+
+  btn.dispatch('click');
+  assert.equal(app.sound.enabled, true);
+  assert.ok(app.sound.ctx, 'toggle on must create the audio context');
+  assert.equal(btn.innerText, '🔊 Audio: ON');
+
+  app.update(1 / 60);
+  assert.ok(app.car.speed > 0);
+  assert.ok(app.sound.osc1.frequency.value > 50, 'engine pitch must follow the car');
+
+  btn.dispatch('click');
+  assert.equal(app.sound.enabled, false);
+  assert.equal(btn.innerText, '🔇 Audio: OFF');
+  assert.equal(app.sound.engineGain.gain.value, 0);
+});
+
+test('best lap plays the chime through the page loop', () => {
+  const app = dom.window.app;
+  const carSelect = dom.element('car-select');
+  carSelect.value = 'formula-a';
+  carSelect.dispatch('change');
+  app.loadTrack('solana-circuit');
+
+  const btn = dom.element('btn-audio-toggle');
+  btn.dispatch('click');
+  assert.equal(app.sound.enabled, true);
+
+  let chimes = 0;
+  app.sound.playLapChime = () => { chimes += 1; };
+  for (let step = 0; step < 60 * 120 && app.bestLapTime === null; step++) {
+    app.update(1 / 60);
+  }
+  assert.ok(app.bestLapTime > 0, 'the bot must set a best lap');
+  assert.equal(chimes, 1, 'the best lap must play the chime once');
+
+  btn.dispatch('click');
+  assert.equal(app.sound.enabled, false);
+});
+
 test('sound engine toggles, updates and plays a lap chime with a stubbed AudioContext', () => {
   const sound = new SoundEngine();
   assert.equal(sound.enabled, false);
