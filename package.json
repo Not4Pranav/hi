@@ -1,0 +1,8 @@
+{
+  "name": "race2win-apex-pro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/browser-js/core.test.mjs test/browser-js/app.test.mjs"
+  }
+}

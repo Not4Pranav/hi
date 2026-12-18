@@ -1,0 +1,36 @@
+name: root browser js
+
+on:
+  push:
+    paths:
+      - 'js/**'
+      - 'test/browser-js/**'
+      - 'package.json'
+      - '.github/workflows/browser-js.yml'
+  pull_request:
+    paths:
+      - 'js/**'
+      - 'test/browser-js/**'
+      - 'package.json'
+      - '.github/workflows/browser-js.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-js:
+    # The root Apex Pro page has no build step. These Node tests load its ES
+    # modules, drive the solver, autopilot and physics against every published
+    # track, and run the app loop against a minimal DOM stub. No browser, game
+    # or external package is needed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Test the root browser JS
+        run: npm test
