@@ -310,6 +310,124 @@ async function main() {
       check('custom track option shows the panel', controls.panelShown);
       check('track selector loads another track and hides the panel', controls.panelHidden && controls.switched.trackId === 'mirrormere' && controls.switched.name === 'Mirrormere', `${controls.switched.trackId}, ${controls.switched.name}`);
       check('info tab switches panes', controls.tabShown);
+
+      const interactions = await evaluate(`(async () => {
+        const app = window.app;
+        const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+        const carSel = document.getElementById('car-select');
+        carSel.value = 'go-kart';
+        carSel.dispatchEvent(new Event('change', { bubbles: true }));
+        const carChanged = {
+          cls: app.currentCarClass,
+          name: app.car.spec.name,
+          theo: document.getElementById('ui-theoretical-lap').textContent
+        };
+        carSel.value = 'formula-a';
+        carSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+        const manualBtn = document.querySelector('.mode-btn[data-mode="manual"]');
+        const versusBtn = document.querySelector('.mode-btn[data-mode="versus"]');
+        const botBtn = document.querySelector('.mode-btn[data-mode="bot"]');
+        manualBtn.click();
+        const manualMode = {
+          mode: app.drivingMode,
+          active: manualBtn.classList.contains('active'),
+          botActive: botBtn.classList.contains('active')
+        };
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' }));
+        await sleep(500);
+        const manualSpeed = app.car.speed;
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp' }));
+        const keysCleared = !app.keys.up;
+
+        versusBtn.click();
+        await sleep(500);
+        const versus = {
+          mode: app.drivingMode,
+          ghostSpeed: app.ghostCar.speed
+        };
+        botBtn.click();
+        await sleep(500);
+        const botDrive = { mode: app.drivingMode, speed: app.car.speed };
+
+        const cam = document.getElementById('btn-cam-toggle');
+        cam.click();
+        const camOverview = cam.textContent;
+        cam.click();
+        const camFollow = cam.textContent;
+
+        const beforeReset = { x: app.car.x, y: app.car.y };
+        document.getElementById('btn-reset').click();
+        const start = app.track.points[0];
+        const resetBack = Math.hypot(app.car.x - start.x, app.car.y - start.y) < 1e-6;
+        const movedBeforeReset = Math.hypot(beforeReset.x - start.x, beforeReset.y - start.y) > 0.1;
+
+        const setChk = (id, checked) => {
+          const el = document.getElementById(id);
+          el.checked = checked;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        setChk('chk-racing-line', false);
+        setChk('chk-braking-zones', false);
+        setChk('chk-apex-markers', false);
+        const flagsOff = [app.showRacingLine, app.showBrakingZones, app.showApexMarkers];
+        setChk('chk-racing-line', true);
+        setChk('chk-braking-zones', true);
+        setChk('chk-apex-markers', true);
+        const flagsOn = [app.showRacingLine, app.showBrakingZones, app.showApexMarkers];
+
+        const copied = [];
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: text => { copied.push(text); return Promise.resolve(); } },
+          configurable: true
+        });
+        const bmBtn = document.getElementById('btn-copy-bookmarklet');
+        bmBtn.click();
+        await sleep(20);
+        const usBtn = document.getElementById('btn-copy-userscript');
+        usBtn.click();
+        await sleep(20);
+        const bookmarklet = { text: copied[0] || '', label: bmBtn.textContent };
+        const userscript = { text: copied[1] || '', label: usBtn.textContent };
+
+        const sel = document.getElementById('track-select');
+        sel.value = 'custom';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        document.getElementById('custom-track-input').value = '{"name":"Smoke Circuit","width":4,"items":[20,"R90:8",20,"L90:8",20,"R90:8",20,"L90:8"]}';
+        document.getElementById('btn-load-custom').click();
+        const customLoaded = {
+          trackId: app.currentTrackId,
+          name: document.getElementById('ui-track-name').textContent,
+          error: document.getElementById('custom-track-error').textContent,
+          points: app.track.points.length
+        };
+        sel.value = 'solana-circuit';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+
+        document.querySelector('.tab-btn[data-tab="tab-physics-secrets"]').click();
+        const physicsShown = document.getElementById('tab-physics-secrets').classList.contains('active')
+          && !document.getElementById('tab-track-intel').classList.contains('active');
+        document.querySelector('.tab-btn[data-tab="tab-userscript"]').click();
+        const userscriptTabShown = document.getElementById('tab-userscript').classList.contains('active');
+
+        return {
+          carChanged, manualMode, manualSpeed, keysCleared, versus, botDrive,
+          camOverview, camFollow, resetBack, movedBeforeReset, flagsOff, flagsOn,
+          bookmarklet, userscript, customLoaded, physicsShown, userscriptTabShown
+        };
+      })()`);
+
+      check('car selector changes the car class and lap target', interactions.carChanged.cls === 'go-kart' && interactions.carChanged.name === 'Go-Kart' && /^\d+\.\d{3}s$/.test(interactions.carChanged.theo), `${interactions.carChanged.name}, ${interactions.carChanged.theo}`);
+      check('manual mode button switches mode and keyboard drives the car', interactions.manualMode.mode === 'manual' && interactions.manualMode.active && !interactions.manualMode.botActive && interactions.manualSpeed > 0.5 && interactions.keysCleared, `${interactions.manualMode.mode}, ${interactions.manualSpeed.toFixed(2)} m/s`);
+      check('versus mode moves the ghost car', interactions.versus.mode === 'versus' && interactions.versus.ghostSpeed > 0.5, `${interactions.versus.ghostSpeed.toFixed(2)} m/s`);
+      check('bot mode drives the primary car again', interactions.botDrive.mode === 'bot' && interactions.botDrive.speed > 0.5, `${interactions.botDrive.speed.toFixed(2)} m/s`);
+      check('camera button toggles the label and back', interactions.camOverview === 'Camera: Full Track' && interactions.camFollow === 'Camera: Follow Car', `${interactions.camOverview} / ${interactions.camFollow}`);
+      check('reset button puts the car back on the grid', interactions.movedBeforeReset && interactions.resetBack);
+      check('overlay checkboxes turn the overlays off and on', interactions.flagsOff.every(v => v === false) && interactions.flagsOn.every(v => v === true));
+      check('copy buttons put the bookmarklet and userscript on the clipboard', interactions.bookmarklet.text.startsWith('javascript:eval') && interactions.bookmarklet.label === 'Copied Code to Clipboard!' && interactions.userscript.text.includes('==UserScript==') && interactions.userscript.label === 'Copied to Clipboard!');
+      check('custom track panel loads a track in the page', interactions.customLoaded.trackId === 'custom-circuit' && interactions.customLoaded.name === 'Smoke Circuit' && interactions.customLoaded.error === '' && interactions.customLoaded.points > 0, `${interactions.customLoaded.trackId}, ${interactions.customLoaded.points} points`);
+      check('other tabs switch panes', interactions.physicsShown && interactions.userscriptTabShown);
     }
 
     check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));

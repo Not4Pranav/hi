@@ -162,6 +162,162 @@ test('best lap plays the chime through the page loop', () => {
   assert.equal(app.sound.enabled, false);
 });
 
+test('manual driving mode takes keyboard input and reset puts the car on the grid', () => {
+  const app = dom.window.app;
+  app.loadTrack('solana-circuit');
+
+  const manualBtn = dom.modeBtns.find(b => b.dataset.mode === 'manual');
+  const botBtn = dom.modeBtns.find(b => b.dataset.mode === 'bot');
+  botBtn.classList.add('active');
+  manualBtn.dispatch('click');
+  assert.equal(app.drivingMode, 'manual');
+  assert.equal(manualBtn.classList.contains('active'), true);
+  assert.equal(botBtn.classList.contains('active'), false);
+
+  dom.window.fire('keydown', { code: 'ArrowUp' });
+  dom.window.fire('keydown', { code: 'ArrowRight' });
+  assert.equal(app.keys.up, true);
+  assert.equal(app.keys.right, true);
+  for (let i = 0; i < 30; i++) app.update(1 / 60);
+  assert.ok(app.car.speed > 0, 'throttle key must move the car');
+  assert.ok(app.car.steer > 0, 'steer key must turn the wheel');
+
+  dom.window.fire('keyup', { code: 'ArrowUp' });
+  dom.window.fire('keyup', { code: 'ArrowRight' });
+  assert.equal(app.keys.up, false);
+  assert.equal(app.keys.right, false);
+
+  dom.window.fire('keydown', { code: 'Space' });
+  app.update(1 / 60);
+  assert.equal(app.car.boost.active, true, 'space key must fire the boost');
+  dom.window.fire('keyup', { code: 'Space' });
+
+  const start = app.track.points[0];
+  assert.ok(Math.hypot(app.car.x - start.x, app.car.y - start.y) > 0.1, 'car must leave the grid');
+  dom.element('btn-reset').dispatch('click');
+  assert.ok(Math.hypot(app.car.x - start.x, app.car.y - start.y) < 1e-6, 'reset must return the car to the grid');
+  assert.equal(app.hasCrossedStart, false);
+
+  botBtn.dispatch('click');
+  assert.equal(app.drivingMode, 'bot');
+});
+
+test('versus mode moves the ghost car and overlay toggles change what renders', () => {
+  const app = dom.window.app;
+  app.loadTrack('solana-circuit');
+
+  const versusBtn = dom.modeBtns.find(b => b.dataset.mode === 'versus');
+  versusBtn.dispatch('click');
+  assert.equal(app.drivingMode, 'versus');
+  for (let i = 0; i < 30; i++) app.update(1 / 60);
+  assert.ok(app.ghostCar.speed > 0, 'versus mode must drive the ghost car');
+
+  const cam = dom.element('btn-cam-toggle');
+  cam.dispatch('click');
+  assert.equal(app.cameraMode, 'overview');
+  assert.equal(cam.innerText, 'Camera: Full Track');
+
+  dom.element('chk-racing-line').checked = false;
+  dom.element('chk-racing-line').dispatch('change');
+  dom.element('chk-braking-zones').checked = false;
+  dom.element('chk-braking-zones').dispatch('change');
+  dom.element('chk-apex-markers').checked = false;
+  dom.element('chk-apex-markers').dispatch('change');
+  assert.equal(app.showRacingLine, false);
+  assert.equal(app.showBrakingZones, false);
+  assert.equal(app.showApexMarkers, false);
+  app.render();
+
+  for (const id of ['chk-racing-line', 'chk-braking-zones', 'chk-apex-markers']) {
+    dom.element(id).checked = true;
+    dom.element(id).dispatch('change');
+  }
+  assert.equal(app.showRacingLine, true);
+  assert.equal(app.showBrakingZones, true);
+  assert.equal(app.showApexMarkers, true);
+
+  cam.dispatch('click');
+  assert.equal(app.cameraMode, 'follow');
+  assert.equal(cam.innerText, 'Camera: Follow Car');
+  app.render();
+
+  dom.modeBtns.find(b => b.dataset.mode === 'bot').dispatch('click');
+  assert.equal(app.drivingMode, 'bot');
+});
+
+test('tab buttons switch panes and resize keeps the canvas at its container size', () => {
+  const app = dom.window.app;
+  const intelBtn = dom.tabBtns.find(b => b.dataset.tab === 'tab-track-intel');
+  const physicsBtn = dom.tabBtns.find(b => b.dataset.tab === 'tab-physics-secrets');
+
+  intelBtn.dispatch('click');
+  assert.equal(dom.element('tab-track-intel').classList.contains('active'), true);
+  assert.equal(dom.element('tab-userscript').classList.contains('active'), false);
+  assert.equal(intelBtn.classList.contains('active'), true);
+
+  physicsBtn.dispatch('click');
+  assert.equal(dom.element('tab-physics-secrets').classList.contains('active'), true);
+  assert.equal(dom.element('tab-track-intel').classList.contains('active'), false);
+
+  const parent = app.canvas.parentElement;
+  parent.width = 1000;
+  parent.height = 500;
+  dom.window.fire('resize');
+  assert.equal(app.canvas.width, 1000);
+  assert.equal(app.canvas.height, 500);
+  assert.equal(app.canvas.style.width, '1000px');
+  assert.equal(app.canvas.style.height, '500px');
+});
+
+test('copy buttons put the bookmarklet and userscript on the clipboard', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+
+  dom.clipboard.text = null;
+  const bmBtn = dom.element('btn-copy-bookmarklet');
+  bmBtn.dispatch('click');
+  await tick();
+  assert.ok(dom.clipboard.text.startsWith('javascript:eval'));
+  assert.equal(bmBtn.innerText, 'Copied Code to Clipboard!');
+
+  dom.clipboard.text = null;
+  const usBtn = dom.element('btn-copy-userscript');
+  usBtn.dispatch('click');
+  await tick();
+  assert.match(dom.clipboard.text, /==UserScript==/);
+  assert.equal(usBtn.innerText, 'Copied to Clipboard!');
+});
+
+test('lap timing fills best lap, sectors, delta and bars during a run', () => {
+  const app = dom.window.app;
+  app.loadTrack('solana-circuit');
+  app.bestLapTime = null;
+  dom.modeBtns.find(b => b.dataset.mode === 'bot').dispatch('click');
+
+  let s1Filled = false;
+  let s2Filled = false;
+  for (let step = 0; step < 60 * 120 && app.bestLapTime === null; step++) {
+    app.update(1 / 60);
+    app.updateUI();
+    if (app.sectorTimes[0] !== null) s1Filled = true;
+    if (app.sectorTimes[1] !== null) s2Filled = true;
+  }
+  assert.ok(s1Filled, 'sector 1 split must be recorded');
+  assert.ok(s2Filled, 'sector 2 split must be recorded');
+  assert.ok(app.bestLapTime > 0, 'the bot must set a best lap');
+
+  app.updateUI();
+  assert.match(dom.element('ui-best-lap').innerText, /^\d+\.\d{3}s$/);
+  assert.match(dom.element('ui-s1-time').innerText, /^\d+\.\d{3}s$/);
+  assert.match(dom.element('ui-s2-time').innerText, /^\d+\.\d{3}s$/);
+  assert.equal(dom.element('ui-sector-box-1').classList.contains('sector-pb'), true);
+  assert.equal(dom.element('ui-sector-box-2').classList.contains('sector-pb'), true);
+  assert.match(dom.element('ui-lap-delta').innerText, / vs Theo$/);
+  assert.ok(dom.element('ui-speed-bar').style.width.endsWith('%'));
+  assert.ok(dom.element('ui-boost-bar').style.width.endsWith('%'));
+  assert.match(dom.element('ui-scrub-pct').innerText, /^\d+%$/);
+  assert.match(dom.element('ui-lateral-g').innerText, /G$/);
+});
+
 test('sound engine toggles, updates and plays a lap chime with a stubbed AudioContext', () => {
   const sound = new SoundEngine();
   assert.equal(sound.enabled, false);

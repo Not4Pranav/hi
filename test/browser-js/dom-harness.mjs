@@ -149,6 +149,22 @@ export function installDom() {
   const windowListeners = new Map();
   const frames = [];
 
+  // Persistent nodes that querySelectorAll returns, so handlers bound at startup
+  // and state toggled through those nodes survive across lookups.
+  const modeBtns = ['bot', 'manual', 'versus'].map(mode => {
+    const btn = new FakeElement(`mode-${mode}`, 'button');
+    btn.dataset.mode = mode;
+    return btn;
+  });
+  const tabIds = ['tab-userscript', 'tab-track-intel', 'tab-physics-secrets'];
+  const tabBtns = tabIds.map(id => {
+    const btn = new FakeElement(`tab-btn-${id}`, 'button');
+    btn.dataset.tab = id;
+    return btn;
+  });
+  const tabPanes = tabIds.map(id => new FakeElement(id, 'div'));
+  for (const pane of tabPanes) elements.set(pane.id, pane);
+
   const document = {
     getElementById(id) {
       if (!elements.has(id)) {
@@ -165,14 +181,9 @@ export function installDom() {
       return elements.get(id);
     },
     querySelectorAll(selector) {
-      if (selector === '.mode-btn') {
-        return ['bot', 'manual', 'versus'].map(mode => {
-          const btn = new FakeElement(`mode-${mode}`, 'button');
-          btn.dataset.mode = mode;
-          return btn;
-        });
-      }
-      if (selector === '.tab-btn' || selector === '.tab-pane') return [];
+      if (selector === '.mode-btn') return modeBtns;
+      if (selector === '.tab-btn') return tabBtns;
+      if (selector === '.tab-pane') return tabPanes;
       return [];
     },
     createElement(tagName) {
@@ -187,8 +198,32 @@ export function installDom() {
     addEventListener(type, fn) {
       if (!windowListeners.has(type)) windowListeners.set(type, []);
       windowListeners.get(type).push(fn);
+    },
+    fire(type, event = {}) {
+      for (const fn of windowListeners.get(type) || []) {
+        fn({ preventDefault() {}, ...event });
+      }
     }
   };
+
+  const clipboard = {
+    text: null,
+    writeText(text) {
+      clipboard.text = text;
+      return Promise.resolve();
+    }
+  };
+  try {
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: clipboard,
+      configurable: true
+    });
+  } catch {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { clipboard },
+      configurable: true
+    });
+  }
 
   const requestAnimationFrame = fn => {
     frames.push(fn);
@@ -205,6 +240,10 @@ export function installDom() {
     document,
     elements,
     frames,
+    modeBtns,
+    tabBtns,
+    tabPanes,
+    clipboard,
     element: id => document.getElementById(id),
     fireDomReady() {
       for (const fn of windowListeners.get('DOMContentLoaded') || []) fn();
