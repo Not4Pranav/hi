@@ -4,12 +4,16 @@ on:
   push:
     paths:
       - 'js/**'
+      - 'css/**'
+      - 'index.html'
       - 'test/browser-js/**'
       - 'package.json'
       - '.github/workflows/browser-js.yml'
   pull_request:
     paths:
       - 'js/**'
+      - 'css/**'
+      - 'index.html'
       - 'test/browser-js/**'
       - 'package.json'
       - '.github/workflows/browser-js.yml'
@@ -34,3 +38,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Test the root browser JS
         run: npm test
+      - name: Run the real-browser smoke test
+        # Loads index.html and its ES modules in the runner's Chrome headless
+        # through the DevTools protocol, so a broken import, stylesheet or UI
+        # control fails here instead of only in the Node DOM stub.
+        run: npm run smoke

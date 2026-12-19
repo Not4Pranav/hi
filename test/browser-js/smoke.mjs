@@ -1,0 +1,331 @@
+// Real-browser smoke test for the root page. Serves the workspace on a local
+// HTTP server, starts headless Chrome, opens index.html and drives it through
+// the DevTools protocol with Node's built-in WebSocket. No package is needed.
+//
+// Set CHROME_BIN to choose the browser. Otherwise the test looks for a system
+// Chrome on PATH and then for a local .browsers/chrome download.
+
+import { createServer } from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function findChrome() {
+  if (process.env.CHROME_BIN) {
+    if (!existsSync(process.env.CHROME_BIN)) {
+      throw new Error(`CHROME_BIN does not exist: ${process.env.CHROME_BIN}`);
+    }
+    return process.env.CHROME_BIN;
+  }
+  const names = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+  for (const name of names) {
+    const found = spawnSync('which', [name], { encoding: 'utf8' });
+    if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+  }
+  for (const fixed of ['/opt/google/chrome/chrome', '/usr/bin/google-chrome', '/usr/bin/chromium']) {
+    if (existsSync(fixed)) return fixed;
+  }
+  const chromeRoot = path.join(root, '.browsers', 'chrome');
+  if (existsSync(chromeRoot)) {
+    const dirs = readdirSync(chromeRoot).sort().reverse();
+    for (const dir of dirs) {
+      for (const rel of ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
+        const candidate = path.join(chromeRoot, dir, rel);
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  throw new Error('No Chrome binary found. Set CHROME_BIN to a Chrome or Chromium path.');
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml'
+};
+
+function startServer() {
+  const server = createServer((req, res) => {
+    try {
+      const urlPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+      let filePath = path.resolve(root, `.${urlPath}`);
+      if (!filePath.startsWith(root + path.sep) && filePath !== root) {
+        res.writeHead(403);
+        res.end('forbidden');
+        return;
+      }
+      if (statSync(filePath).isDirectory()) filePath = path.join(filePath, 'index.html');
+      const body = readFileSync(filePath);
+      res.writeHead(200, { 'content-type': MIME[path.extname(filePath)] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end('not found');
+    }
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+class Cdp {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = [];
+  }
+
+  async connect() {
+    await new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', () => reject(new Error('DevTools WebSocket failed to open')), { once: true });
+    });
+    this.ws.addEventListener('message', event => {
+      const msg = JSON.parse(event.data);
+      if (msg.id) {
+        const entry = this.pending.get(msg.id);
+        if (!entry) return;
+        this.pending.delete(msg.id);
+        if (msg.error) entry.reject(new Error(`${entry.method}: ${msg.error.message}`));
+        else entry.resolve(msg.result);
+        return;
+      }
+      for (const fn of this.listeners) fn(msg);
+    });
+  }
+
+  onEvent(fn) {
+    this.listeners.push(fn);
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method}: timed out`));
+      }, 15000);
+      this.pending.set(id, {
+        method,
+        resolve: value => { clearTimeout(timer); resolve(value); },
+        reject: error => { clearTimeout(timer); reject(error); }
+      });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+async function main() {
+  const checks = [];
+  const check = (name, ok, detail = '') => {
+    checks.push({ name, ok });
+    console.log(`${ok ? 'ok' : 'not ok'} - ${name}${detail ? ` (${detail})` : ''}`);
+  };
+
+  const chromeBin = findChrome();
+  const server = await startServer();
+  const baseUrl = `http://127.0.0.1:${server.address().port}/`;
+  const profileDir = mkdtempSync(path.join(tmpdir(), 'r2w-smoke-'));
+  let chrome = null;
+  let cdp = null;
+
+  try {
+    chrome = spawn(chromeBin, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--disable-extensions',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--hide-scrollbars',
+      '--mute-audio',
+      '--autoplay-policy=no-user-gesture-required',
+      '--window-size=1280,900',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    let stderr = '';
+    chrome.stderr.on('data', chunk => { stderr += chunk; });
+    let exited = false;
+    chrome.once('exit', () => { exited = true; });
+
+    const portFile = path.join(profileDir, 'DevToolsActivePort');
+    const deadline = Date.now() + 15000;
+    while (!existsSync(portFile)) {
+      if (exited) throw new Error(`Chrome exited before DevTools was ready:\n${stderr}`);
+      if (Date.now() > deadline) throw new Error(`Chrome did not write DevToolsActivePort:\n${stderr}`);
+      await sleep(100);
+    }
+    const debugPort = readFileSync(portFile, 'utf8').split('\n')[0].trim();
+
+    let pageTarget = null;
+    const targetDeadline = Date.now() + 10000;
+    while (!pageTarget) {
+      const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+      pageTarget = targets.find(t => t.type === 'page');
+      if (!pageTarget) {
+        if (Date.now() > targetDeadline) throw new Error('Chrome exposed no page target');
+        await sleep(100);
+      }
+    }
+
+    cdp = new Cdp(pageTarget.webSocketDebuggerUrl);
+    await cdp.connect();
+
+    const pageErrors = [];
+    cdp.onEvent(msg => {
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        pageErrors.push(d.exception?.description || d.text || 'uncaught exception');
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        pageErrors.push(msg.params.args.map(a => a.value ?? a.description ?? '').join(' '));
+      } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+        pageErrors.push(`${msg.params.entry.text} (${msg.params.entry.url || 'page'})`);
+      } else if (msg.method === 'Network.responseReceived' && msg.params.response.status >= 400) {
+        pageErrors.push(`HTTP ${msg.params.response.status} for ${msg.params.response.url}`);
+      } else if (msg.method === 'Network.loadingFailed' && !msg.params.canceled) {
+        pageErrors.push(`load failed: ${msg.params.errorText}`);
+      }
+    });
+
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Log.enable');
+    await cdp.send('Network.enable');
+
+    const evaluate = async expression => {
+      const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) {
+        throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+      }
+      return result.result.value;
+    };
+
+    const waitFor = async (expression, timeoutMs) => {
+      const until = Date.now() + timeoutMs;
+      while (Date.now() < until) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch {
+          // A module may not have defined the value yet; keep polling.
+        }
+        await sleep(100);
+      }
+      return false;
+    };
+
+    await cdp.send('Page.navigate', { url: baseUrl });
+
+    const booted = await waitFor("document.readyState === 'complete' && !!window.app", 10000);
+    check('page loads and creates window.app', booted);
+
+    if (booted) {
+      const start = await evaluate(`(() => ({
+        title: document.title,
+        trackId: window.app.currentTrackId,
+        trackName: document.getElementById('ui-track-name').textContent,
+        points: window.app.track.points.length,
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        canvasW: document.getElementById('sim-canvas').width,
+        canvasH: document.getElementById('sim-canvas').height,
+        customDisplay: getComputedStyle(document.getElementById('custom-track-panel')).display,
+        carX: window.app.car.x
+      }))()`);
+
+      check('document title names the app', /Race2Win Apex Pro/.test(start.title), start.title);
+      check('default track loads with a racing line', start.trackId === 'solana-circuit' && start.points > 0, `${start.trackId}, ${start.points} points`);
+      check('track name is shown in the page', start.trackName === 'Solana Circuit', start.trackName);
+      check('stylesheet is applied', start.bodyBg === 'rgb(10, 13, 20)', start.bodyBg);
+      check('canvas has a real size', start.canvasW > 100 && start.canvasH > 100, `${start.canvasW}x${start.canvasH}`);
+      check('custom track panel starts hidden', start.customDisplay === 'none', start.customDisplay);
+
+      const running = await waitFor('window.app.car.speed > 1 && window.app.car.x !== ' + JSON.stringify(start.carX), 6000);
+      check('animation loop slows the car and moves it on track', running);
+
+      const live = await evaluate(`(() => {
+        const speed = window.app.car.speed;
+        const c = document.getElementById('sim-canvas');
+        const ctx = c.getContext('2d');
+        const data = ctx.getImageData(0, 0, c.width, c.height).data;
+        let painted = 0;
+        const step = 4 * 32;
+        for (let i = 3; i < data.length; i += step) if (data[i] > 0) painted++;
+        const shown = Number(document.getElementById('ui-speed-kmh').textContent);
+        const scrub = document.getElementById('ui-scrub-pct').textContent;
+        const boost = document.getElementById('ui-boost-pct').textContent;
+        const laps = document.getElementById('ui-current-lap').textContent;
+        return { speed, painted, shown, scrub, boost, laps };
+      })()`);
+
+      check('timer panel updates from the loop', Math.abs(live.shown - Math.round(live.speed * 3.6)) <= 2, `${live.shown} km/h vs ${(live.speed * 3.6).toFixed(1)} km/h`);
+      check('telemetry and lap fields are filled', /^\d+%$/.test(live.scrub) && /^\d+%$/.test(live.boost) && /^\d+\.\d{3}s$/.test(live.laps), `${live.scrub}, ${live.boost}, ${live.laps}`);
+      check('canvas is painted', live.painted > 0, `${live.painted} sampled pixels`);
+
+      const controls = await evaluate(`(() => {
+        const audio = document.getElementById('btn-audio-toggle');
+        audio.click();
+        const audioOn = { text: audio.textContent, enabled: window.app.sound.enabled };
+        audio.click();
+        const audioOff = { text: audio.textContent, enabled: window.app.sound.enabled };
+
+        const select = document.getElementById('track-select');
+        select.value = 'custom';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const panel = document.getElementById('custom-track-panel');
+        const panelShown = !panel.hidden && getComputedStyle(panel).display !== 'none';
+
+        select.value = 'mirrormere';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const panelHidden = getComputedStyle(panel).display === 'none';
+        const switched = { trackId: window.app.currentTrackId, name: document.getElementById('ui-track-name').textContent };
+
+        const tab = document.querySelector('.tab-btn[data-tab="tab-track-intel"]');
+        tab.click();
+        const pane = document.getElementById('tab-track-intel');
+        const tabShown = pane.classList.contains('active') && getComputedStyle(pane).display !== 'none';
+
+        select.value = 'solana-circuit';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return { audioOn, audioOff, panelShown, panelHidden, switched, tabShown };
+      })()`);
+
+      check('audio button toggles the sound engine', controls.audioOn.enabled === true && controls.audioOn.text === '🔊 Audio: ON' && controls.audioOff.enabled === false && controls.audioOff.text === '🔇 Audio: OFF', `${controls.audioOn.text} / ${controls.audioOff.text}`);
+      check('custom track option shows the panel', controls.panelShown);
+      check('track selector loads another track and hides the panel', controls.panelHidden && controls.switched.trackId === 'mirrormere' && controls.switched.name === 'Mirrormere', `${controls.switched.trackId}, ${controls.switched.name}`);
+      check('info tab switches panes', controls.tabShown);
+    }
+
+    check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
+  } finally {
+    if (cdp) cdp.close();
+    if (chrome && chrome.exitCode === null) chrome.kill('SIGKILL');
+    await new Promise(resolve => server.close(resolve));
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+
+  const failed = checks.filter(c => !c.ok);
+  console.log(`smoke: ${checks.length - failed.length} passed, ${failed.length} failed`);
+  if (failed.length > 0 || checks.length === 0) process.exitCode = 1;
+}
+
+main().catch(err => {
+  console.error(`smoke: ${err.message}`);
+  process.exitCode = 1;
+});
