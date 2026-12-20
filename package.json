@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/browser-js/core.test.mjs test/browser-js/app.test.mjs",
+    "test": "node --test test/browser-js/core.test.mjs test/browser-js/golden.test.mjs test/browser-js/app.test.mjs",
     "smoke": "node test/browser-js/smoke.mjs"
   }
 }
