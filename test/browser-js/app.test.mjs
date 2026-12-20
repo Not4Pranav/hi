@@ -318,6 +318,33 @@ test('lap timing fills best lap, sectors, delta and bars during a run', () => {
   assert.match(dom.element('ui-lateral-g').innerText, /G$/);
 });
 
+test('sector timing shows all three splits after a full lap', () => {
+  const app = dom.window.app;
+  app.loadTrack('solana-circuit');
+  app.bestLapTime = null;
+  dom.modeBtns.find(b => b.dataset.mode === 'bot').dispatch('click');
+
+  const seen = [false, false, false];
+  for (let step = 0; step < 60 * 120 && app.bestLapTime === null; step++) {
+    app.update(1 / 60);
+    app.updateUI();
+    for (let s = 0; s < 3; s++) {
+      if (app.sectorTimes[s] !== null) seen[s] = true;
+    }
+  }
+  assert.ok(app.bestLapTime > 0, 'the bot must set a best lap');
+  assert.deepEqual(seen, [true, true, true], 'all three sector splits must be recorded');
+
+  assert.match(dom.element('ui-s1-time').innerText, /^\d+\.\d{3}s$/);
+  assert.match(dom.element('ui-s2-time').innerText, /^\d+\.\d{3}s$/);
+  assert.match(dom.element('ui-s3-time').innerText, /^\d+\.\d{3}s$/);
+  assert.notEqual(dom.element('ui-s3-time').innerText, '--.---s', 'sector 3 must show its time');
+  assert.equal(dom.element('ui-sector-box-3').classList.contains('sector-pb'), true);
+
+  const [s1, s2, s3] = app.sectorTimes;
+  assert.ok(Math.abs(s1 + s2 + s3 - app.bestLapTime) < 1e-9, 'splits must add up to the lap time');
+});
+
 test('sound engine toggles, updates and plays a lap chime with a stubbed AudioContext', () => {
   const sound = new SoundEngine();
   assert.equal(sound.enabled, false);

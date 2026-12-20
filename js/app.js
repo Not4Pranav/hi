@@ -43,6 +43,7 @@ class ApexProApp {
     this.lastLapTime = null;
     this.currentSector = 0;
     this.sectorTimes = [null, null, null];
+    this.sectorTimesArePreviousLap = false;
     this.sectorSplitDeltas = [null, null, null];
     this.hasCrossedStart = false;
     this.lastTrackIndex = 0;
@@ -131,6 +132,7 @@ class ApexProApp {
     this.currentLapTime = 0;
     this.currentSector = 0;
     this.sectorTimes = [null, null, null];
+    this.sectorTimesArePreviousLap = false;
     this.lastTrackIndex = 0;
     this.hasCrossedStart = false;
 
@@ -333,7 +335,8 @@ class ApexProApp {
           this.bestLapTime = this.lastLapTime;
           this.sound.playLapChime();
         }
-        // Record final S3 split
+        // Record final S3 split. Keep the splits visible until the new lap
+        // records its first split, so S3 is not cleared in the same update.
         if (this.sectorTimes[0] !== null && this.sectorTimes[1] !== null) {
           this.sectorTimes[2] = Math.max(0, this.lastLapTime - (this.sectorTimes[0] + this.sectorTimes[1]));
         }
@@ -341,7 +344,7 @@ class ApexProApp {
       this.hasCrossedStart = true;
       this.lapStartTime = performance.now();
       this.currentSector = 0;
-      this.sectorTimes = [null, null, null];
+      this.sectorTimesArePreviousLap = true;
     }
     this.lastTrackIndex = currIdx;
 
@@ -350,6 +353,11 @@ class ApexProApp {
       // Record sector splits
       const s1End = this.track.sectors[0].endIndex;
       const s2End = this.track.sectors[1].endIndex;
+
+      if (this.sectorTimesArePreviousLap && currIdx >= s1End) {
+        this.sectorTimes = [null, null, null];
+        this.sectorTimesArePreviousLap = false;
+      }
 
       if (currIdx >= s1End && this.sectorTimes[0] === null) {
         this.sectorTimes[0] = this.currentLapTime;
