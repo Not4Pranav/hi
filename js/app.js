@@ -130,13 +130,16 @@ class ApexProApp {
 
     this.lapStartTime = performance.now();
     this.currentLapTime = 0;
+    this.bestLapTime = null;
     this.currentSector = 0;
     this.sectorTimes = [null, null, null];
     this.sectorTimesArePreviousLap = false;
     this.lastTrackIndex = 0;
     this.hasCrossedStart = false;
 
-    // Reset sector UI
+    // Reset best lap and sector UI
+    const bestEl = document.getElementById('ui-best-lap');
+    if (bestEl) bestEl.innerText = '--.---s';
     for (let s = 1; s <= 3; s++) {
       const el = document.getElementById(`ui-s${s}-time`);
       if (el) el.innerText = '--.---s';

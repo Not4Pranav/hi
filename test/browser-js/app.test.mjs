@@ -318,6 +318,42 @@ test('lap timing fills best lap, sectors, delta and bars during a run', () => {
   assert.match(dom.element('ui-lateral-g').innerText, /G$/);
 });
 
+test('best lap clears on reset, car change and track change', () => {
+  const app = dom.window.app;
+  const runToBestLap = () => {
+    dom.modeBtns.find(b => b.dataset.mode === 'bot').dispatch('click');
+    for (let step = 0; step < 60 * 120 && app.bestLapTime === null; step++) {
+      app.update(1 / 60);
+    }
+    app.updateUI();
+    assert.ok(app.bestLapTime > 0, 'the bot must set a best lap');
+    assert.match(dom.element('ui-best-lap').innerText, /^\d+\.\d{3}s$/);
+  };
+
+  const carSelect = dom.element('car-select');
+  carSelect.value = 'formula-a';
+  carSelect.dispatch('change');
+  app.loadTrack('solana-circuit');
+
+  runToBestLap();
+  dom.element('btn-reset').dispatch('click');
+  assert.equal(app.bestLapTime, null, 'reset must clear the best lap');
+  assert.equal(dom.element('ui-best-lap').innerText, '--.---s');
+
+  runToBestLap();
+  carSelect.value = 'go-kart';
+  carSelect.dispatch('change');
+  assert.equal(app.bestLapTime, null, 'a car change must clear the best lap');
+  assert.equal(dom.element('ui-best-lap').innerText, '--.---s');
+
+  carSelect.value = 'formula-a';
+  carSelect.dispatch('change');
+  runToBestLap();
+  app.loadTrack('mirrormere');
+  assert.equal(app.bestLapTime, null, 'a track change must clear the best lap');
+  assert.equal(dom.element('ui-best-lap').innerText, '--.---s');
+});
+
 test('sector timing shows all three splits after a full lap', () => {
   const app = dom.window.app;
   app.loadTrack('solana-circuit');
