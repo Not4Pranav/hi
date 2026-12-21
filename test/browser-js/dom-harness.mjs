@@ -18,8 +18,11 @@ function makeContext() {
 }
 
 export class FakeElement {
-  constructor(id = '', tagName = 'div') {
+  constructor(id = '', tagName = 'div', document = null) {
     this.id = id;
+    this._document = document;
+    this.children = [];
+    this._innerHTML = '';
     this.tagName = tagName.toUpperCase();
     this.style = {};
     this.dataset = {};
@@ -49,6 +52,33 @@ export class FakeElement {
     return this.height;
   }
 
+  get innerHTML() {
+    return this._innerHTML;
+  }
+
+  // Keep the raw markup and register every child that has an id, so code that
+  // fills a container with markup can look up its pieces with getElementById.
+  set innerHTML(html) {
+    this._innerHTML = html;
+    for (const match of String(html).matchAll(/<(\w+)([^>]*)>/g)) {
+      const tag = match[1];
+      const attrs = match[2];
+      const idMatch = /\bid="([^"]+)"/.exec(attrs);
+      if (!idMatch) continue;
+      const child = new FakeElement(idMatch[1], tag, this._document);
+      if (/\bchecked\b/.test(attrs)) child.checked = true;
+      child.parentElement = this;
+      this._document?._register(child);
+    }
+  }
+
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    if (child.id) this._document?._register(child);
+    return child;
+  }
+
   getContext() {
     if (!this._ctx) this._ctx = makeContext();
     return this._ctx;
@@ -63,6 +93,10 @@ export class FakeElement {
     for (const fn of this.listeners.get(type) || []) {
       fn({ target: this, currentTarget: this, preventDefault() {}, ...event });
     }
+  }
+
+  dispatchEvent(event) {
+    this.dispatch(event.type, event);
   }
 
   getBoundingClientRect() {
@@ -166,12 +200,15 @@ export function installDom() {
   for (const pane of tabPanes) elements.set(pane.id, pane);
 
   const document = {
+    _register(element) {
+      if (element.id) elements.set(element.id, element);
+    },
     getElementById(id) {
       if (!elements.has(id)) {
         const isCanvas = id.endsWith('-canvas');
-        const element = new FakeElement(id, isCanvas ? 'canvas' : 'div');
+        const element = new FakeElement(id, isCanvas ? 'canvas' : 'div', document);
         if (id === 'sim-canvas') {
-          const parent = new FakeElement('sim-canvas-parent', 'div');
+          const parent = new FakeElement('sim-canvas-parent', 'div', document);
           parent.width = 960;
           parent.height = 640;
           element.parentElement = parent;
@@ -187,9 +224,11 @@ export function installDom() {
       return [];
     },
     createElement(tagName) {
-      return new FakeElement('', tagName);
+      return new FakeElement('', tagName, document);
     }
   };
+  document.body = new FakeElement('body', 'body', document);
+  elements.set('body', document.body);
 
   const window = {
     devicePixelRatio: 1,
@@ -199,6 +238,10 @@ export function installDom() {
       if (!windowListeners.has(type)) windowListeners.set(type, []);
       windowListeners.get(type).push(fn);
     },
+    dispatchEvent(event) {
+      window.fire(event.type, event);
+    },
+    open() {},
     fire(type, event = {}) {
       for (const fn of windowListeners.get(type) || []) {
         fn({ preventDefault() {}, ...event });
@@ -229,6 +272,15 @@ export function installDom() {
     frames.push(fn);
     return frames.length;
   };
+
+  if (typeof globalThis.KeyboardEvent === 'undefined') {
+    globalThis.KeyboardEvent = class KeyboardEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        Object.assign(this, init);
+      }
+    };
+  }
 
   globalThis.window = window;
   globalThis.document = document;
