@@ -16,15 +16,18 @@
 # uncovered code.
 #
 # With --baseline (the default), the report fails when any file covers fewer
-# lines than the committed baseline, or when a source file has no baseline
-# row, so coverage cannot drop silently. Run with --update-baseline to rewrite
-# the baseline after an intended change to coverage.
+# lines than the committed baseline, when a source file has no baseline row,
+# or when the number of never-run lines in a file grows above its baseline
+# row. The last rule rejects a new untested line even when the file still
+# covers every line it covered before, so new code must come with a check that
+# runs it. A new line that a check runs still passes. Run with --update-baseline
+# to rewrite the baseline after an intended change to coverage.
 #
 # The browser commands are expected to be uncovered by the offline checks, so
-# uncovered lines alone do not fail the run. It exits 1 on a coverage
-# regression or when there is no data at all (no line executed), which means
-# the build left coverage off or the counters were never written. It exits 2 on
-# a usage or setup error.
+# the uncovered lines already in the baseline do not fail the run; a new one
+# does. It exits 1 on a coverage regression, a new untested line or when there
+# is no data at all (no line executed), which means the build left coverage off
+# or the counters were never written. It exits 2 on a usage or setup error.
 #
 # With --summary, a markdown block is appended to that file (CI passes
 # $GITHUB_STEP_SUMMARY), so the list is visible on the run page.
@@ -230,15 +233,17 @@ if [ "$update_baseline" -eq 1 ]; then
   {
     echo "# Covered/executable source lines for every src/*.cpp file."
     echo "# Written by test/tools/coverage.sh --update-baseline. The check fails"
-    echo "# when any file executes fewer lines than its row here."
+    echo "# when a file executes fewer lines than its row here, or when its never-run"
+    echo "# line count (executable - executed) grows above its row."
     printf '%s' "$rows" | sort
   } > "$baseline"
   echo "coverage: baseline written to $baseline"
   status=0
 fi
 
-# Compare against the baseline: every source file must have a row, and no file
-# may execute fewer lines than its row allows.
+# Compare against the baseline: every source file must have a row, no file
+# may execute fewer lines than its row allows, and no file may have more
+# never-run lines than its row allows (a new untested line).
 if [ -f "$baseline" ]; then
   while read -r src min_executed min_executable; do
     case $src in ""|\#*) continue ;; esac
@@ -249,8 +254,15 @@ if [ -f "$baseline" ]; then
       continue
     fi
     executed=${row% *}
+    executable=${row#* }
     if [ "$executed" -lt "$min_executed" ]; then
       echo "coverage: regression in $src: $executed lines executed, baseline needs $min_executed" >&2
+      status=1
+    fi
+    never_now=$((executable - executed))
+    never_base=$((min_executable - min_executed))
+    if [ "$never_now" -gt "$never_base" ]; then
+      echo "coverage: new untested lines in $src: $never_now never-run lines, baseline allows $never_base (executed $executed/$executable, baseline $min_executed/$min_executable)" >&2
       status=1
     fi
   done < "$baseline"

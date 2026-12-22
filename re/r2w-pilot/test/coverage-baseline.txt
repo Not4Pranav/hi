@@ -1,6 +1,7 @@
 # Covered/executable source lines for every src/*.cpp file.
 # Written by test/tools/coverage.sh --update-baseline. The check fails
-# when any file executes fewer lines than its row here.
+# when a file executes fewer lines than its row here, or when its never-run
+# line count (executable - executed) grows above its row.
 cdp.cpp 117 160
 chrome.cpp 73 140
 fixture.cpp 77 78

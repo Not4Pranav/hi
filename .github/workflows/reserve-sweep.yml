@@ -405,6 +405,11 @@ jobs:
         # drive --save-triple on the stub on the coverage binary, so the
         # failing save path is measured too.
         run: bash test/tools/stub-save-triple.sh --bin build/r2w_pilot
+      - name: Coverage gate self-checks (the gate can fail)
+        # Feeds coverage.sh fake gcov reports: a new untested line must fail,
+        # a new covered line must pass, and the other baseline cases still
+        # behave, so a gate that passes everything fails the run.
+        run: bash test/tools/coverage-drift.sh
       - name: Report coverage of src/*.cpp and check the baseline
         run: >-
           bash test/tools/coverage.sh --bin build/r2w_pilot --out coverage

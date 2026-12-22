@@ -221,10 +221,14 @@ It prints the totals and the ranges of lines that never ran, writes an
 annotated `coverage/<name>.cpp.gcov` for each source file, and appends the
 same list to the job summary. It compares each file with
 `test/coverage-baseline.txt` and fails when any file executes fewer lines than
-its baseline row, or has no row. After an intended change, rewrite the baseline
-with `./test/tools/coverage.sh --update-baseline`. Uncovered lines alone do not
-fail the run: the browser commands are expected to be uncovered by the offline
-checks. It fails when there is no coverage data at all.
+its baseline row, when it has no row, or when the number of never-run lines in
+it grows above the row. The last rule rejects a new untested line, while a new
+line that a check runs still passes. After an intended change, rewrite the
+baseline with `./test/tools/coverage.sh --update-baseline`. The uncovered lines
+already in the baseline do not fail the run: the browser commands are expected
+to be uncovered by the offline checks. It fails when there is no coverage data
+at all. `./test/tools/coverage-drift.sh` feeds the gate fake gcov reports to
+prove it rejects a new untested line and still accepts a new covered line.
 
 Determinism check — runs the plan-invariant sweep twice with the same settings
 and compares the per-circuit plan digests and standing lap times, failing when
@@ -296,8 +300,10 @@ tested, its gate proven and its browser path exercised too. A `coverage` job
 builds with `--coverage`, runs those offline checks and runs
 `test/tools/coverage.sh`, which reports the `src/*.cpp` lines those checks
 never executed on the job summary, fails when coverage drops below
-`test/coverage-baseline.txt`, and uploads the annotated `.gcov` files as the
-`coverage-report` artifact. A `path-guard` job runs
+`test/coverage-baseline.txt` or a new untested line lands, runs
+`test/tools/coverage-drift.sh` so the gate is proven to reject a new untested
+line, and uploads the annotated `.gcov` files as the `coverage-report`
+artifact. A `path-guard` job runs
 `test/tools/tracked-paths.sh`,
 which fails when `.browsers/` (the ~400 MB Chrome download) or `rare2win/` (the
 untracked JS reference) is tracked anywhere in the tree, so those files cannot
