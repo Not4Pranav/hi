@@ -3,7 +3,7 @@
 # when a file executes fewer lines than its row here, or when its never-run
 # line count (executable - executed) grows above its row.
 cdp.cpp 117 160
-chrome.cpp 76 140
+chrome.cpp 73 140
 fixture.cpp 77 78
 json.cpp 128 175
 lap.cpp 220 222
