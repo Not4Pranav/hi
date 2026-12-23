@@ -40,6 +40,7 @@ jobs:
         run: npm test
       - name: Run the real-browser smoke test
         # Loads index.html and its ES modules in the runner's Chrome headless
-        # through the DevTools protocol, so a broken import, stylesheet or UI
-        # control fails here instead of only in the Node DOM stub.
+        # through the DevTools protocol and runs the copied userscript in that
+        # page, so a broken import, stylesheet, UI control or userscript fails
+        # here instead of only in the Node DOM stub.
         run: npm run smoke

@@ -428,6 +428,93 @@ async function main() {
       check('copy buttons put the bookmarklet and userscript on the clipboard', interactions.bookmarklet.text.startsWith('javascript:eval') && interactions.bookmarklet.label === 'Copied Code to Clipboard!' && interactions.userscript.text.includes('==UserScript==') && interactions.userscript.label === 'Copied to Clipboard!');
       check('custom track panel loads a track in the page', interactions.customLoaded.trackId === 'custom-circuit' && interactions.customLoaded.name === 'Smoke Circuit' && interactions.customLoaded.error === '' && interactions.customLoaded.points > 0, `${interactions.customLoaded.trackId}, ${interactions.customLoaded.points} points`);
       check('other tabs switch panes', interactions.physicsShown && interactions.userscriptTabShown);
+
+      // Run the userscript text the page hands to the user, in this live page.
+      const userscript = await evaluate(`(async () => {
+        const app = window.app;
+        const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const source = document.getElementById('userscript-code-display').value;
+        const run = () => (0, eval)(source);
+
+        run();
+        const hud = document.getElementById('apex-pro-hud');
+        const ids = ['apex-hud-header', 'apex-hud-speed', 'apex-hud-scrub', 'apex-hud-alert',
+          'apex-opt-gascut', 'apex-opt-audio', 'apex-opt-autopilot', 'apex-btn-export-track'];
+        const mounted = {
+          present: !!hud,
+          inBody: !!hud && document.body.contains(hud),
+          idsOk: ids.every(id => !!document.getElementById(id)),
+          flags: [
+            document.getElementById('apex-opt-gascut').checked,
+            document.getElementById('apex-opt-audio').checked,
+            document.getElementById('apex-opt-autopilot').checked
+          ],
+          loaded: window.__APEX_PRO_LOADED__ === true
+        };
+
+        // A second run toggles the HUD instead of mounting another one.
+        run();
+        const hiddenOnSecond = hud.style.display === 'none';
+        run();
+        const shownOnThird = hud.style.display === 'block';
+        const hudCount = document.querySelectorAll('#apex-pro-hud').length;
+
+        // Hotkeys and HUD buttons work in the real DOM.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        const hHides = hud.style.display === 'none';
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'H' }));
+        const hShows = hud.style.display === 'block';
+
+        document.getElementById('apex-hud-minimize').click();
+        const minBody = document.getElementById('apex-hud-body').style.display;
+        const minLabel = document.getElementById('apex-hud-minimize').innerText;
+        document.getElementById('apex-hud-minimize').click();
+        const maxBody = document.getElementById('apex-hud-body').style.display;
+        const maxLabel = document.getElementById('apex-hud-minimize').innerText;
+
+        document.getElementById('apex-hud-close').click();
+        const closed = hud.style.display === 'none';
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        const reopened = hud.style.display === 'block';
+
+        // Ctrl+Shift+A turns autopilot on: the loop presses throttle in the game.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, shiftKey: true }));
+        const autoOn = document.getElementById('apex-opt-autopilot').checked;
+        const autoAlert = document.getElementById('apex-hud-alert').innerText;
+        await sleep(150);
+        const autoThrottle = app.keys.up === true;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true }));
+        const autoOff = document.getElementById('apex-opt-autopilot').checked === false;
+        const offAlert = document.getElementById('apex-hud-alert').innerText;
+        await sleep(100);
+        const keysReleased = app.keys.up === false;
+
+        // The 16 ms gas-cut timer pulses a repeat ArrowUp while throttle is held.
+        const pulses = [];
+        window.addEventListener('keydown', e => {
+          if (e.code === 'ArrowUp' && e.repeat === true) pulses.push(e);
+        });
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' }));
+        await sleep(300);
+        const pulsesWhileHeld = pulses.length;
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp' }));
+        const pulsesAtRelease = pulses.length;
+        await sleep(120);
+        const pulsesAfterRelease = pulses.length - pulsesAtRelease;
+
+        return {
+          mounted, hiddenOnSecond, shownOnThird, hudCount,
+          hHides, hShows, minBody, minLabel, maxBody, maxLabel, closed, reopened,
+          autoOn, autoAlert, autoThrottle, autoOff, offAlert, keysReleased,
+          pulsesWhileHeld, pulsesAfterRelease
+        };
+      })()`);
+
+      check('userscript text from the page mounts one HUD with all controls', userscript.mounted.present && userscript.mounted.inBody && userscript.mounted.idsOk && userscript.mounted.loaded && userscript.mounted.flags[0] === true && userscript.mounted.flags[1] === true && userscript.mounted.flags[2] === false, JSON.stringify(userscript.mounted));
+      check('userscript second run toggles the HUD, not mounts another', userscript.hiddenOnSecond && userscript.shownOnThird && userscript.hudCount === 1);
+      check('userscript H key, minimize, close and reopen change the HUD', userscript.hHides && userscript.hShows && userscript.minBody === 'none' && userscript.minLabel === '+' && userscript.maxBody === 'block' && userscript.maxLabel === '–' && userscript.closed && userscript.reopened, `${userscript.minLabel}/${userscript.maxLabel}`);
+      check('userscript Ctrl+Shift+A autopilot presses and releases throttle', userscript.autoOn && userscript.autoAlert.includes('AUTOPILOT ACTIVE') && userscript.autoThrottle && userscript.autoOff && userscript.offAlert.includes('MANUAL CONTROL') && userscript.keysReleased, `${userscript.autoAlert} / ${userscript.offAlert}`);
+      check('userscript gas-cut timer pulses ArrowUp only while throttle is held', userscript.pulsesWhileHeld > 0 && userscript.pulsesAfterRelease === 0, `${userscript.pulsesWhileHeld} pulses, ${userscript.pulsesAfterRelease} after release`);
     }
 
     check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
